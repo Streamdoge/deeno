@@ -3,7 +3,7 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.0] — 2026-09-02
 
 ### Added
 
@@ -35,10 +35,6 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   subscribing from there gives a reader that section only. Addresses that aren't
   categories return 404 rather than an empty feed. Plugin routes gained a wildcard
   first segment (`*/rss.xml`) to make this possible — see [PLUGINS.md](PLUGINS.md).
-
-## [1.3.0] — 2026-09-02
-
-### Added
 
 - **"Remember me" on the sign-in form.** Sessions still expire — an hour of inactivity,
   a day at most — but with the checkbox ticked the browser keeps a separate long-lived
@@ -84,10 +80,6 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   keeps logins and addresses, only an administrator can read it, it is closed in
   demo mode, and **Settings → System → "Activity log"** turns the recording off
   entirely. Clearing the log leaves the clearing itself as the first new line.
-
-## [1.2.0] — 2026-09-02
-
-### Added
 
 - **`post.saved` now always carries `type`.** Saving a *post* used to omit the key
   (only pages and restores had it), so a plugin couldn't tell posts from pages

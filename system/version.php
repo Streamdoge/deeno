@@ -12,5 +12,5 @@ declare(strict_types=1);
  */
 
 if (!defined('DEENO_VERSION')) {
-    define('DEENO_VERSION', '1.3.0');
+    define('DEENO_VERSION', '1.2.0');
 }
