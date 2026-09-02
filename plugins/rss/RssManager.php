@@ -15,23 +15,29 @@ class RssManager
         private ContentManager $cms,
     ) {}
 
-    public function output(): void
+    /**
+     * @param string $category слаг рубрики ('' — общая лента сайта)
+     */
+    public function output(string $category = ''): void
     {
         header('Content-Type: application/rss+xml; charset=UTF-8');
 
         $cache = new CacheManager($this->config);
-        $sig   = 'rss:' . $this->cms->contentSignature();
-        $xml   = $cache->get('rss', $sig);
+        // Рубрика входит в ключ кэша: иначе первая запрошенная лента
+        // раздавалась бы под всеми адресами сразу
+        $sig   = 'rss:' . ($category !== '' ? $category . ':' : '') . $this->cms->contentSignature();
+        $key   = $category !== '' ? 'rss-' . $category : 'rss';
+        $xml   = $cache->get($key, $sig);
 
         if (!is_string($xml)) {
-            $xml = $this->build();
-            $cache->set('rss', $sig, $xml);
+            $xml = $this->build($category);
+            $cache->set($key, $sig, $xml);
         }
 
         echo $xml;
     }
 
-    private function build(): string
+    private function build(string $category = ''): string
     {
         $siteUrl   = rtrim((string)($this->config['site_url'] ?? ''), '/');
         $title     = (string)($this->config['site_title'] ?? '');
@@ -41,7 +47,22 @@ class RssManager
         // обновлённых с 1.0, подхватывается старое значение из config.
         $limit     = max(1, (int)PluginManager::setting('rss', 'items', $this->config['rss_items'] ?? 20));
 
-        $posts = $this->cms->posts($limit);
+        if ($category !== '') {
+            // Post::DEFAULT_CATEGORY — виртуальная рубрика постов без рубрики:
+            // в файлах у них category пустая, а в адресах — /posts/
+            $filter = $category === Post::DEFAULT_CATEGORY ? '' : $category;
+            $posts  = array_slice($this->cms->posts(0, ['category' => $filter]), 0, $limit);
+
+            $meta  = (new CategoryManager())->get($category);
+            $title = ($meta['title'] !== '' ? $meta['title'] : $category) . ' — ' . $title;
+            $desc  = $meta['description'] !== '' ? $meta['description'] : $desc;
+            $self  = $siteUrl . '/' . $category . '/rss.xml';
+            $home  = $siteUrl . '/' . $category . '/';
+        } else {
+            $posts = $this->cms->posts($limit);
+            $self  = $siteUrl . '/rss.xml';
+            $home  = $siteUrl . '/';
+        }
 
         $x = fn(string $s) => htmlspecialchars($s, ENT_QUOTES | ENT_XML1, 'UTF-8');
 
@@ -50,12 +71,12 @@ class RssManager
         $out[] = '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">';
         $out[] = '<channel>';
         $out[] = '  <title>' . $x($title) . '</title>';
-        $out[] = '  <link>' . $x($siteUrl . '/') . '</link>';
+        $out[] = '  <link>' . $x($home) . '</link>';
         $out[] = '  <description>' . $x($desc) . '</description>';
         $out[] = '  <language>' . $x($lang) . '</language>';
         $out[] = '  <lastBuildDate>' . date(DATE_RSS) . '</lastBuildDate>';
         $out[] = '  <generator>deeno</generator>';
-        $out[] = '  <atom:link href="' . $x($siteUrl . '/rss.xml') . '" rel="self" type="application/rss+xml"/>';
+        $out[] = '  <atom:link href="' . $x($self) . '" rel="self" type="application/rss+xml"/>';
 
         foreach ($posts as $post) {
             $url    = $post->url();

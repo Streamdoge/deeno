@@ -505,7 +505,9 @@ and hyphens; service words (`admin`, `tag`, `search`, `author`, `media`, `page`,
 `posts`) and four digits (that's a date archive) are rejected and read as "no prefix".
 
 **RSS and Sitemap:** enable `/rss.xml` and `/sitemap.xml`, the number of posts in the
-feed.
+feed. Every category also has a feed of its own at `/<category>/rss.xml` — the category
+page announces it, so a reader subscribing from that page gets just that section.
+Categories with no posts and addresses that aren't categories return 404.
 
 **External scripts:** the domains of counters and widgets allowed to run on your site —
 one per line.

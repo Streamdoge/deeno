@@ -619,6 +619,30 @@ else
     FAIL=$((FAIL + 1)); printf '  \033[31m✗ плагин rss не отдал ленту\033[0m\n'
 fi
 # Автодискавери-<link> добавляет плагин через site.head
+check "лента рубрики → 200"          200 "$BASE/novosti/rss.xml"
+check "лента чужой рубрики → 404"    404 "$BASE/net-takoy-rubriki/rss.xml"
+if curl -s "$BASE/novosti/rss.xml" | grep -q '<atom:link href="[^"]*novosti/rss.xml"'; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m лента рубрики ссылается сама на себя\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ в ленте рубрики неверный atom:link self\033[0m\n'
+fi
+# В ленте рубрики только её посты: hello.md лежит в novosti, about — страница
+if curl -s "$BASE/novosti/rss.xml" | grep -q '/novosti/hello/'; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m лента рубрики содержит её посты\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ лента рубрики не содержит постов рубрики\033[0m\n'
+fi
+if curl -s "$BASE/novosti/" | grep -q 'novosti/rss.xml'; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m страница рубрики объявляет свою ленту\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ на странице рубрики нет автодискавери её ленты\033[0m\n'
+fi
+# На обычной странице ссылки на «ленту рубрики» быть не должно
+if curl -s "$BASE/about/" | grep -q 'about/rss.xml'; then
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ страница притворяется рубрикой (лишний rss-link)\033[0m\n'
+else
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m у обычной страницы ленты рубрики нет\n'
+fi
 if curl -s "$BASE/" | grep -q 'application/rss+xml'; then
     PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m автодискавери RSS в <head> (от плагина)\n'
 else

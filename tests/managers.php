@@ -840,11 +840,32 @@ PluginManager::route('deep/path/', function () { echo 'DEEP'; });   // лишн�
 ok(in_array('hello', PluginManager::routes(), true), 'route(): маршрут зарегистрирован');
 ok(in_array('deep/path', PluginManager::routes(), true), 'route(): путь нормализован без слэшей');
 
+// Подстановка в первом сегменте: '*/rss.xml' ловит ленту любой рубрики
+PluginManager::route('*/rss.xml', function (array $segments) { echo 'FEED:' . ($segments[0] ?? ''); });
+
 ob_start();
 $hit = PluginManager::dispatch(['hello']);
 $out = (string)ob_get_clean();
 ok($hit, 'dispatch(): свой маршрут перехвачен');
 eq('HELLO:hello', $out, 'dispatch(): обработчик получил сегменты и напечатал ответ');
+
+ob_start();
+$wild = PluginManager::dispatch(['novosti', 'rss.xml']);
+$wildOut = (string)ob_get_clean();
+ok($wild, 'dispatch(): маршрут с подстановкой перехватывает');
+eq('FEED:novosti', $wildOut, 'dispatch(): в обработчик пришёл реальный первый сегмент');
+
+// Точное совпадение важнее подстановки
+PluginManager::route('exact/rss.xml', function () { echo 'EXACT'; });
+ob_start();
+PluginManager::dispatch(['exact', 'rss.xml']);
+eq('EXACT', (string)ob_get_clean(), 'dispatch(): точный маршрут выигрывает у подстановки');
+
+// Подстановка работает только в первом сегменте и только при двух и более
+ob_start();
+$oneSeg = PluginManager::dispatch(['rss.xml']);
+ob_end_clean();
+ok(!$oneSeg, 'dispatch(): один сегмент подстановкой не ловится');
 
 ob_start();
 $miss = PluginManager::dispatch(['ничего', 'такого']);

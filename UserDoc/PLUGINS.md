@@ -164,6 +164,20 @@ deeno asks plugins **only when nothing of its own matched** the address, so a
 plugin can add URLs but can never shadow an existing post, page or category.
 `$segments` is the URL split by `/`.
 
+The **first segment may be a `*`**, which stands for anything:
+
+```php
+// /news/rss.xml, /guides/rss.xml — one route for every category
+PluginManager::route('*/rss.xml', function (array $segments): void {
+    $category = $segments[0];   // the real segment, not the star
+    // …
+});
+```
+
+A wildcard route is consulted only when no exact route matched, and only from
+the second segment onwards (`*` alone is not a route) — so one plugin's catch-all
+cannot swallow another plugin's address.
+
 ## Rules
 
 1. **Escape everything you output** from post data: `htmlspecialchars(..., ENT_QUOTES, 'UTF-8')`.

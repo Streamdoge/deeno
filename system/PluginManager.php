@@ -226,6 +226,11 @@ class PluginManager
      *   PluginManager::route('hello', function (array $segments) { ... });
      * Обработчик сам печатает ответ; Router отдаёт ему управление ДО 404,
      * поэтому перебить существующий маршрут ядра плагин не может.
+     *
+     * Первый сегмент можно заменить на `*`: маршрут `* /rss.xml` (без пробела)
+     * ловит /новости/rss.xml для любой рубрики. Подстановка только в первом
+     * сегменте и только когда точного совпадения нет — так плагин не
+     * перехватывает чужие адреса случайно. Сам сегмент придёт в $segments.
      */
     public static function route(string $path, callable $handler): void
     {
@@ -240,6 +245,9 @@ class PluginManager
     {
         $path = implode('/', $segments);
         $fn   = self::$routes[$path] ?? null;
+        if ($fn === null && count($segments) > 1) {
+            $fn = self::$routes['*/' . implode('/', array_slice($segments, 1))] ?? null;
+        }
         if ($fn === null) return false;
         $fn($segments);
         return true;

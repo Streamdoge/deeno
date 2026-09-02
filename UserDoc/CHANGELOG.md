@@ -3,6 +3,16 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **A feed per category.** `/<category>/rss.xml` carries just that section's posts,
+  with the category's own title and description; the category page announces it, so
+  subscribing from there gives a reader that section only. Addresses that aren't
+  categories return 404 rather than an empty feed. Plugin routes gained a wildcard
+  first segment (`*/rss.xml`) to make this possible — see [PLUGINS.md](PLUGINS.md).
+
 ## [1.3.0] — 2026-09-02
 
 ### Added
