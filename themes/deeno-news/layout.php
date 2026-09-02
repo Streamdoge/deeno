@@ -98,7 +98,7 @@ $tr = fn(string $s): string => $lang === 'en' ? ($trDict[$s] ?? $s) : $s;
       <a<?= $navActive($site->url . '/') ? ' class="active"' : '' ?> href="<?= $e($site->url . '/') ?>"><?= $e($tr('Главная')) ?></a>
       <?php if (!empty($menuCategories)): ?>
         <span class="side__group"><?= $e($tr('Рубрики')) ?></span>
-        <?php foreach ($menuCategories as $cat): $u = $site->url . '/' . $cat . '/'; ?>
+        <?php foreach ($menuCategories as $cat): $u = $site->categoryUrl($cat); ?>
           <a class="side__sub<?= $navActive($u) ? ' active' : '' ?>" href="<?= $e($u) ?>"><?= $e($categoryManager->get($cat)['title']) ?></a>
         <?php endforeach; ?>
       <?php endif; ?>

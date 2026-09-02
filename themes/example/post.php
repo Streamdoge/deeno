@@ -18,7 +18,7 @@ $categoryManager = new CategoryManager();
         <span>Автор: <?= $e($post->author) ?></span>
       <?php endif; ?>
       <?php if ($post->category): ?>
-        <a href="<?= $e($site->url . '/' . $post->category . '/') ?>"><?= $e($categoryManager->get($post->category)['title']) ?></a>
+        <a href="<?= $e($post->categoryUrl()) ?>"><?= $e($categoryManager->get($post->category)['title']) ?></a>
       <?php endif; ?>
     </div>
   </header>

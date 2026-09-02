@@ -14,7 +14,12 @@ class CategoryController
 {
     private CategoryManager $meta;
 
-    public function __construct(private ContentManager $cms)
+    /**
+     * $config нужен только для приставки адресов при записи 301-редиректов;
+     * по умолчанию пуст — вызовы, которым нужен лишь список категорий,
+     * ничего не передают.
+     */
+    public function __construct(private ContentManager $cms, private array $config = [])
     {
         $this->meta = new CategoryManager();
     }
@@ -124,10 +129,19 @@ class CategoryController
 
             $slug = (string)($meta['slug'] ?? '');
             if ($slug !== '') {
-                $oldUrl = '/' . $from . '/' . $slug . '/';
-                $newUrl = '/' . ($to !== '' ? $to : Post::DEFAULT_CATEGORY) . '/' . $slug . '/';
+                // Приставка адресов из настроек — в пути редиректа тоже
+                $prefix = ContentManager::normalizePrefix($this->config['post_prefix'] ?? '');
+                $head   = '/' . ($prefix !== '' ? $prefix . '/' : '');
+                $oldUrl = $head . $from . '/' . $slug . '/';
+                $newUrl = $head . ($to !== '' ? $to : Post::DEFAULT_CATEGORY) . '/' . $slug . '/';
                 if ($oldUrl !== $newUrl) {
-                    (new RedirectManager())->add($oldUrl, $newUrl);
+                    $redirects = new RedirectManager();
+                    $redirects->add($oldUrl, $newUrl);
+                    // Ссылки, розданные до включения приставки
+                    $bare = '/' . $from . '/' . $slug . '/';
+                    if ($bare !== $oldUrl && $bare !== $newUrl) {
+                        $redirects->add($bare, $newUrl);
+                    }
                 }
             }
 

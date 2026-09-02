@@ -79,6 +79,10 @@ if ($action === 'settings') {
             'activity_log'        => !empty($_POST['activity_log']),
             'debug'               => !empty($_POST['debug']),
             'sitemap_enabled'     => !empty($_POST['sitemap_enabled']),
+            // Приставки адресов: чистим до одного безопасного сегмента, мусор
+            // и служебные слова превращаются в «без приставки»
+            'post_prefix'         => ContentManager::normalizePrefix($_POST['post_prefix'] ?? ''),
+            'category_prefix'     => ContentManager::normalizePrefix($_POST['category_prefix'] ?? ''),
             'logo'                => trim((string)($_POST['logo'] ?? '')),
             'favicon'             => trim((string)($_POST['favicon'] ?? '')),
             'og_image'            => trim((string)($_POST['og_image'] ?? '')),
@@ -91,6 +95,15 @@ if ($action === 'settings') {
                 'external_scripts' => (string)($_POST['external_scripts'] ?? ''),
             ])),
         ];
+
+        // Приставка не должна перехватывать вход в панель: admin_path сюда
+        // не приходит формой, поэтому сверяем с сохранённым значением
+        $adminSegment = (string)($config['admin_path'] ?? 'admin');
+        foreach (['post_prefix', 'category_prefix'] as $prefixKey) {
+            if ($new[$prefixKey] === $adminSegment) {
+                $new[$prefixKey] = '';
+            }
+        }
 
         if ($new['site_title'] === '') {
             $settingsErr = t('Название сайта не может быть пустым.');

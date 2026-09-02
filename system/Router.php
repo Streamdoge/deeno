@@ -261,6 +261,12 @@ class Router
             return;
         }
 
+        // 5a. Приставки адресов (Настройки → SEO). Пока обе пусты — раздел
+        // молчит и всё работает как раньше.
+        if ($this->routePrefixed($segments, $count)) {
+            return;
+        }
+
         // 6. Пагинация категории: /category/page/2/
         if ($count === 3 && $segments[1] === 'page' && is_numeric($segments[2])) {
             // Год выигрывает у категории, только если категории с таким именем нет
@@ -290,6 +296,11 @@ class Router
                 $this->renderPage($page);
                 return;
             }
+            // Приставка задана, а пришли по старому адресу рубрики — 301
+            if ($this->categoryPrefix() !== '' && $this->categoryExists($slug)) {
+                $this->redirect301($this->categoryUrl($slug));
+                return;
+            }
             // Архив года — только если категории с таким именем нет
             if ($this->isArchiveYear($slug)) {
                 $this->handleArchive((int)$slug, null, 1);
@@ -306,6 +317,11 @@ class Router
             // Публично по прямой ссылке — только published/sticky/unlisted.
             // Черновики и ещё не наступившие отложенные — 404 (смотрятся через /preview/токен).
             if ($post !== null && $this->isPubliclyVisible($post)) {
+                // Приставка задана — старый адрес поста уводим на новый
+                if ($this->postPrefix() !== '') {
+                    $this->redirect301($post->url());
+                    return;
+                }
                 $this->renderPost($post);
                 return;
             }
@@ -397,6 +413,101 @@ class Router
     }
 
     /**
+     * Существует ли рубрика с таким слагом. Как в handleCategory(): она есть,
+     * если у неё есть посты ИЛИ заведены метаданные в админке. Одного
+     * CategoryManager мало — рубрика живёт в поле `category` постов, а
+     * метаданные к ней необязательны.
+     */
+    private function categoryExists(string $slug): bool
+    {
+        if ($slug === '') {
+            return false;
+        }
+        if ((new CategoryManager())->exists($slug)) {
+            return true;
+        }
+        foreach ($this->cms->posts() as $post) {
+            if (($post->category !== '' ? $post->category : Post::DEFAULT_CATEGORY) === $slug) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Приставка адресов постов из настроек ('' — без приставки) */
+    private function postPrefix(): string
+    {
+        return ContentManager::normalizePrefix($this->config['post_prefix'] ?? '');
+    }
+
+    /** Приставка адресов рубрик из настроек ('' — без приставки) */
+    private function categoryPrefix(): string
+    {
+        return ContentManager::normalizePrefix($this->config['category_prefix'] ?? '');
+    }
+
+    /** Адрес рубрики с учётом приставки — зеркало Post::categoryUrl() */
+    private function categoryUrl(string $slug, int $page = 1): string
+    {
+        $base = rtrim((string)($this->config['site_url'] ?? ''), '/') . '/';
+        $prefix = $this->categoryPrefix();
+        $url = $base . ($prefix !== '' ? $prefix . '/' : '') . $slug . '/';
+        return $page > 1 ? $url . 'page/' . $page . '/' : $url;
+    }
+
+    private function redirect301(string $to): void
+    {
+        header('Location: ' . $to, true, 301);
+    }
+
+    /**
+     * Адреса с приставками из настроек: /blog/<рубрика>/<пост>/ и
+     * /category/<рубрика>/. Обе приставки могут совпадать — тогда разводит
+     * длина адреса: два сегмента после приставки — пост, один — рубрика.
+     *
+     * @return bool обработан ли запрос
+     */
+    private function routePrefixed(array $segments, int $count): bool
+    {
+        $postPrefix = $this->postPrefix();
+        $catPrefix  = $this->categoryPrefix();
+        if ($postPrefix === '' && $catPrefix === '') {
+            return false;
+        }
+        $first = $segments[0] ?? '';
+
+        // Пост: /<приставка>/<рубрика>/<слаг>/
+        if ($postPrefix !== '' && $first === $postPrefix && $count === 3) {
+            $post = $this->cms->postBySlug($segments[1], $segments[2]);
+            if ($post !== null && $this->isPubliclyVisible($post)) {
+                $this->renderPost($post);
+                return true;
+            }
+        }
+
+        if ($catPrefix !== '' && $first === $catPrefix) {
+            // Рубрика: /<приставка>/<рубрика>/ (+ /page/N/)
+            if ($count === 2) {
+                $this->handleCategory($segments[1], 1);
+                return true;
+            }
+            if ($count === 4 && $segments[2] === 'page' && is_numeric($segments[3])) {
+                $this->handleCategory($segments[1], (int)$segments[3]);
+                return true;
+            }
+        }
+
+        // Старая пагинация рубрики /<рубрика>/page/2/ при заданной приставке — 301
+        if ($catPrefix !== '' && $count === 3 && $segments[1] === 'page' && is_numeric($segments[2])
+            && $this->categoryExists($first)) {
+            $this->redirect301($this->categoryUrl($first, (int)$segments[2]));
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
      * Номер страницы из хвоста сегментов: […, 'page', '2'] → 2.
      * $from — с какого сегмента искать пару page/N.
      */
@@ -422,7 +533,7 @@ class Router
         if ($year < 1970 || $year > 2999) {
             return false;
         }
-        return !(new CategoryManager())->exists($segment);
+        return !$this->categoryExists($segment);
     }
 
     /**
@@ -787,6 +898,10 @@ class Router
             /** @var array<int,array{name:string,url:string}> Ссылки на соцсети (непустые) */
             public array $social;
 
+            /** Приставки адресов из настроек — тема сама их не склеивает */
+            private string $postPrefix;
+            private string $categoryPrefix;
+
             public function __construct(array $c) {
                 $this->title       = (string)($c['site_title'] ?? '');
                 $this->tagline     = (string)($c['site_tagline'] ?? '');
@@ -797,6 +912,8 @@ class Router
                 $this->logo        = (string)($c['logo'] ?? '');
                 $this->categoryOrder = (string)($c['category_order'] ?? 'alpha');
                 $this->articleOrder  = (string)($c['article_order'] ?? 'manual');
+                $this->postPrefix     = ContentManager::normalizePrefix($c['post_prefix'] ?? '');
+                $this->categoryPrefix = ContentManager::normalizePrefix($c['category_prefix'] ?? '');
 
                 // RSS-лента и ссылки на соцсети приходят от плагинов (rss и
                 // social-links). Без них фильтры пусты, и тема просто ничего
@@ -810,6 +927,18 @@ class Router
                         $this->social[] = ['name' => $name, 'url' => $url];
                     }
                 }
+            }
+
+            /**
+             * Адрес рубрики: /<рубрика>/ или /<приставка>/<рубрика>/, если
+             * приставка задана в настройках. Темам не нужно знать про неё —
+             * достаточно звать этот метод вместо склейки строк.
+             */
+            public function categoryUrl(string $slug, int $page = 1): string
+            {
+                $slug = $slug !== '' ? $slug : Post::DEFAULT_CATEGORY;
+                $url  = $this->url . '/' . ($this->categoryPrefix !== '' ? $this->categoryPrefix . '/' : '') . $slug . '/';
+                return $page > 1 ? $url . 'page/' . $page . '/' : $url;
             }
         };
     }

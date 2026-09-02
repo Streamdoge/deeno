@@ -1105,6 +1105,47 @@ if ($hookRevs !== []) {
 }
 
 // ────────────────────────────────────────────────────────────
+section('Приставки адресов (SEO-префиксы)');
+
+eq('blog', ContentManager::normalizePrefix('blog'), 'обычная приставка');
+eq('blog', ContentManager::normalizePrefix('/blog/'), 'слэши обрезаются');
+eq('blog', ContentManager::normalizePrefix('  BLOG '), 'регистр и пробелы');
+eq('', ContentManager::normalizePrefix(''), 'пусто — без приставки');
+eq('', ContentManager::normalizePrefix('two words'), 'пробел внутри — отказ');
+eq('', ContentManager::normalizePrefix('blog/news'), 'два сегмента — отказ');
+eq('', ContentManager::normalizePrefix('../etc'), 'путь наружу — отказ');
+eq('', ContentManager::normalizePrefix('admin'), 'служебное слово — отказ');
+eq('', ContentManager::normalizePrefix('tag'), 'служебное слово tag — отказ');
+eq('', ContentManager::normalizePrefix('2026'), 'год — отказ (это адрес архива)');
+eq('', ContentManager::normalizePrefix('posts'), 'виртуальная рубрика — отказ');
+
+$prefDir = $TMP . '/content/posts';
+foreach (glob($prefDir . '/*.md') ?: [] as $f) { @unlink($f); }
+file_put_contents($prefDir . '/p1.md',
+    "---\ntitle: Пост\nslug: hello\nstatus: published\ncategory: novosti\ndate: 2026-09-02\n---\nТекст.\n");
+file_put_contents($prefDir . '/p2.md',
+    "---\ntitle: Без рубрики\nslug: loose\nstatus: published\ndate: 2026-09-02\n---\nТекст.\n");
+
+$plain = (new ContentManager(['site_url' => 'https://example.test']))->posts();
+eq('https://example.test/novosti/hello/', $plain[0]->url(), 'без приставки адрес прежний');
+eq('https://example.test/novosti/', $plain[0]->categoryUrl(), 'адрес рубрики без приставки');
+
+$prefCfg = ['site_url' => 'https://example.test', 'post_prefix' => 'blog', 'category_prefix' => 'category'];
+$pref = (new ContentManager($prefCfg))->posts();
+$bySlug = [];
+foreach ($pref as $post) { $bySlug[$post->slug] = $post; }
+eq('https://example.test/blog/novosti/hello/', $bySlug['hello']->url(), 'приставка в адресе поста');
+eq('https://example.test/category/novosti/', $bySlug['hello']->categoryUrl(), 'приставка в адресе рубрики');
+eq('https://example.test/blog/posts/loose/', $bySlug['loose']->url(), 'пост без рубрики тоже под приставкой');
+eq('https://example.test/category/posts/', $bySlug['loose']->categoryUrl(), 'виртуальная рубрика под приставкой');
+
+// Мусорная приставка в конфиге не должна ломать адреса
+$junk = (new ContentManager(['site_url' => 'https://example.test', 'post_prefix' => '../evil']))->posts();
+eq('https://example.test/novosti/hello/', $junk[0]->url(), 'мусорная приставка игнорируется');
+
+foreach (glob($prefDir . '/*.md') ?: [] as $f) { @unlink($f); }
+
+// ────────────────────────────────────────────────────────────
 section('Архивы по датам и ленты авторов');
 
 $arcCfg = ['site_url' => 'https://example.test', 'date_format' => 'd.m.Y'];

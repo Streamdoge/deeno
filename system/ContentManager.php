@@ -12,6 +12,9 @@ class ContentManager
     private string $siteUrl;
     private string $orderBy;
     private string $dateFormat;
+    /** Приставки адресов из настроек: post_prefix / category_prefix */
+    private string $postPrefix;
+    private string $categoryPrefix;
     private ?CacheManager $cache;
 
     /** Мемоизация в рамках запроса: посты загружаются с диска один раз */
@@ -26,12 +29,42 @@ class ContentManager
         $this->siteUrl  = rtrim((string)($config['site_url'] ?? ''), '/');
         $this->orderBy  = (string)($config['order_by'] ?? 'date');
         $this->dateFormat = (string)($config['date_format'] ?? 'd.m.Y') ?: 'd.m.Y';
+        $this->postPrefix     = self::normalizePrefix($config['post_prefix'] ?? '');
+        $this->categoryPrefix = self::normalizePrefix($config['category_prefix'] ?? '');
         $this->cache    = $cache;
     }
 
     // ----------------------------------------------------------------
     // Публичное API для шаблонов ($cms->...)
     // ----------------------------------------------------------------
+
+    /**
+     * Служебные первые сегменты адреса: приставка не должна их перехватывать.
+     * `admin` берётся из настроек отдельно (admin_path), здесь — значение
+     * по умолчанию.
+     */
+    public const RESERVED_PREFIXES = [
+        'admin', 'media', 'tag', 'search', 'author', 'preview', 'page',
+        'posts', 'sitemap.xml', 'rss.xml',
+    ];
+
+    /**
+     * Привести приставку адреса к безопасному виду: один сегмент из строчных
+     * букв, цифр и дефисов. Всё остальное (слэши, пробелы, служебные слова,
+     * четыре цифры — они читаются как год архива) даёт пустую строку, то есть
+     * «без приставки».
+     */
+    public static function normalizePrefix($value): string
+    {
+        $prefix = strtolower(trim((string)$value, " \t\n\r/"));
+        if ($prefix === '' || preg_match('/^[a-z0-9][a-z0-9-]*$/', $prefix) !== 1) {
+            return '';
+        }
+        if (in_array($prefix, self::RESERVED_PREFIXES, true) || preg_match('/^\d{4}$/', $prefix) === 1) {
+            return '';
+        }
+        return $prefix;
+    }
 
     /**
      * Вернуть посты. Фильтры: category, tag, author, status, year, month.
@@ -324,6 +357,8 @@ class ContentManager
             $post = new Post($item['meta'], null, $item['file']);
             $post->siteUrl = $this->siteUrl;
             $post->dateFormat = $this->dateFormat;
+            $post->postPrefix = $this->postPrefix;
+            $post->categoryPrefix = $this->categoryPrefix;
             // Проверка отложенной публикации
             $this->checkScheduled($post);
             $posts[] = $post;
@@ -409,6 +444,8 @@ class ContentManager
         $post = new Post($parsed['meta'], $parsed['body'], $path);
         $post->siteUrl = $this->siteUrl;
         $post->dateFormat = $this->dateFormat;
+        $post->postPrefix = $this->postPrefix;
+        $post->categoryPrefix = $this->categoryPrefix;
 
         // Если slug не задан — извлечь из имени файла
         if ($post->slug === '') {

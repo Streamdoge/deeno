@@ -262,7 +262,7 @@ function performInstall(array $site, array $admin): ?string
         'installed' => false, 'debug' => false, 'cache_enabled' => true,
         'maintenance_mode' => false, 'maintenance_message' => '', 'order_by' => 'date',
         'category_order' => 'alpha', 'article_order' => 'manual', 'revisions_keep' => 10,
-        'activity_log' => true,
+        'activity_log' => true, 'post_prefix' => '', 'category_prefix' => '',
         'smtp_host' => '', 'smtp_port' => 587, 'smtp_user' => '', 'smtp_pass' => '',
         'sitemap_enabled' => true,
         'logo' => '', 'favicon' => '', 'og_image' => '', 'media_max_width' => 2560,

@@ -8,7 +8,7 @@ $postCategorySlug = $post->category !== '' ? $post->category : Post::DEFAULT_CAT
 
 <article class="entry">
   <header class="entry__head">
-    <a class="entry__cat" href="<?= $e($site->url . '/' . $postCategorySlug . '/') ?>"><?= $e($categoryManager->get($postCategorySlug)['title']) ?></a>
+    <a class="entry__cat" href="<?= $e($site->categoryUrl($postCategorySlug)) ?>"><?= $e($categoryManager->get($postCategorySlug)['title']) ?></a>
     <h1 class="entry__title"><?= $e($post->title) ?></h1>
     <p class="entry__meta">
       <?php if ($post->author): ?><span class="entry__author"><?= $e($post->author) ?></span><?php endif; ?>
@@ -48,7 +48,7 @@ if (!empty($related)):
         <?php endif; ?>
         <div class="card__body">
           <p class="card__meta">
-            <a class="card__cat" href="<?= $e($site->url . '/' . $rSlug . '/') ?>"><?= $e($categoryManager->get($rSlug)['title']) ?></a>
+            <a class="card__cat" href="<?= $e($site->categoryUrl($rSlug)) ?>"><?= $e($categoryManager->get($rSlug)['title']) ?></a>
             <span><?= $e($r->date()) ?></span>
           </p>
           <h3 class="card__title"><a href="<?= $e($r->url()) ?>"><?= $e($r->title) ?></a></h3>

@@ -140,7 +140,7 @@ $timeline = function (array $list) use ($row): void {
         } elseif (isset($archive)) {
             $base .= $archive['year'] . '/' . ($archive['month'] !== null ? sprintf('%02d', $archive['month']) . '/' : '');
         } elseif (isset($category) && $category !== '') {
-            $base .= $category . '/';
+            $base = $site->categoryUrl($category);
         }
         $pageUrl = fn(int $n): string => $n <= 1 ? $base : $base . 'page/' . $n . '/';
       ?>

@@ -97,7 +97,7 @@ $readTime = function (Post $p): int {
 
   <nav class="topnav" id="topnav">
     <a<?= $navActive($site->url . '/') ? ' class="active"' : '' ?> href="<?= $e($site->url . '/') ?>"><?= $e($tr('Главная')) ?></a>
-    <?php foreach ($menuCategories as $cat): $u = $site->url . '/' . $cat . '/'; ?>
+    <?php foreach ($menuCategories as $cat): $u = $site->categoryUrl($cat); ?>
       <a<?= $navActive($u) ? ' class="active"' : '' ?> href="<?= $e($u) ?>"><?= $e($categoryManager->get($cat)['title']) ?></a>
     <?php endforeach; ?>
     <?php foreach ($cms->menuPages() as $p): $u = $site->url . '/' . $p->slug . '/'; ?>

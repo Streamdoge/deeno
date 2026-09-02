@@ -155,6 +155,7 @@ $post->title            // Title
 $post->content()        // HTML from Markdown
 $post->excerpt()        // HTML preview (up to <!--more--> or the excerpt field)
 $post->url()            // The post's full URL
+$post->categoryUrl()    // The category's URL (honours the prefix from Settings)
 $post->authorUrl()      // The author's feed: /author/<login>/ ('' if no author)
 $post->archiveUrl()     // The date archive: /2026/09/ ('archiveUrl('year')' → /2026/)
 $post->date('d.m.Y')    // Date in the given format
@@ -178,6 +179,13 @@ $post->custom('key')    // A custom field from the frontmatter
 > metadata (`og:image`, JSON-LD): a mark isn't needed there, since social networks and
 > search engines cache the preview by a stable address. The engine inserts `cover` into
 > `<head>` via `$seo` itself; you don't need to do it by hand.
+
+> **Never glue a category address by hand.** `$site->url . '/' . $post->category . '/'`
+> looks harmless, but Settings → "URLs" can put a prefix in front of categories, and a
+> hand-glued link then points at a 404 while the rest of the site has moved. Use
+> `$post->categoryUrl()`, or `$site->categoryUrl($slug)` when you only have a slug
+> (a menu, a list of sections); the second argument is a page number, so
+> `$site->categoryUrl($slug, 2)` is that category's page 2.
 
 ### `$cms` — content access (in any template)
 ```php

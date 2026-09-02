@@ -17,7 +17,7 @@ foreach ($flat as $i => $d) {
 
 <article class="doc">
   <nav class="doc__crumbs" aria-label="breadcrumbs">
-    <a href="<?= $e($site->url . '/' . $catSlug . '/') ?>"><?= $e($categoryManager->get($catSlug)['title']) ?></a>
+    <a href="<?= $e($site->categoryUrl($catSlug)) ?>"><?= $e($categoryManager->get($catSlug)['title']) ?></a>
     <span class="doc__crumbs-sep">/</span>
     <span><?= $e($post->title) ?></span>
   </nav>

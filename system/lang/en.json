@@ -466,5 +466,12 @@
   "Настройки сайта сохранены": "Site settings saved",
   "Бэкап создан": "Backup created",
   "Бэкап удалён": "Backup deleted",
-  "Журнал очищен": "Activity log cleared"
+  "Журнал очищен": "Activity log cleared",
+  "Адреса": "URLs",
+  "Приставка в адресах постов": "Post URL prefix",
+  "Приставка в адресах рубрик": "Category URL prefix",
+  "без приставки": "no prefix",
+  "Например blog: /blog/рубрика/статья/. Пусто — /рубрика/статья/.": "For example blog: /blog/category/post/. Empty — /category/post/.",
+  "Например category: /category/рубрика/. Разводит совпадающие адреса рубрики и страницы.": "For example category: /category/section/. Frees a page slug that collides with a category.",
+  "Старые адреса продолжат работать: они отдают 301 на новые.": "Old addresses keep working — they answer with a 301 to the new ones."
 }

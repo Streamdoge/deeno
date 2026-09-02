@@ -752,6 +752,36 @@ else
 fi
 sed -i.bak 's/,"demo_mode":true//' "$TMP/config.php"
 
+echo "Приставки адресов (SEO-префиксы):"
+# Включаем приставки прямо в конфиге: в UI это Настройки → «Адреса».
+sed -i.bak 's/"sitemap_enabled":true/"sitemap_enabled":true,"post_prefix":"blog","category_prefix":"category"/' "$TMP/config.php"
+rm -rf "$TMP"/cache/pages
+check "пост под приставкой → 200"        200 "$BASE/blog/novosti/hello/"
+check "рубрика под приставкой → 200"     200 "$BASE/category/novosti/"
+check "старый адрес поста → 301"         301 "$BASE/novosti/hello/"
+check "старый адрес рубрики → 301"       301 "$BASE/novosti/"
+check "голая приставка постов → 404"     404 "$BASE/blog/"
+check "приставка + мусор → 404"          404 "$BASE/blog/novosti/net-takogo/"
+# Куда именно уводит 301 — важнее самого кода ответа
+LOC="$(curl -s -o /dev/null -D- "$BASE/novosti/hello/" | grep -i '^location:' | tr -d '\r' | sed 's/[Ll]ocation: //')"
+if [ "$LOC" = "$BASE/blog/novosti/hello/" ]; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m приставки: 301 ведёт на новый адрес поста\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ приставки: 301 ведёт не туда (%s)\033[0m\n' "$LOC"
+fi
+# Sitemap и ссылки в теме должны переехать вместе с адресами
+if curl -s "$BASE/sitemap.xml" | grep -q "$BASE/blog/novosti/hello/"; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m приставки: sitemap отдаёт новые адреса\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ приставки: в sitemap остались старые адреса\033[0m\n'
+fi
+# Служебное слово приставкой быть не может — адреса остаются прежними
+sed -i.bak 's/"post_prefix":"blog","category_prefix":"category"/"post_prefix":"admin","category_prefix":"tag"/' "$TMP/config.php"
+rm -rf "$TMP"/cache/pages
+check "служебная приставка не применяется" 200 "$BASE/novosti/hello/"
+sed -i.bak 's/,"post_prefix":"admin","category_prefix":"tag"//' "$TMP/config.php"
+rm -rf "$TMP"/cache/pages
+
 echo "Режим обслуживания:"
 sed -i.bak 's/"maintenance_mode":false/"maintenance_mode":true/' "$TMP/config.php"
 check "обслуживание: гость → 503"            503 "$BASE/"

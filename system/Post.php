@@ -46,6 +46,15 @@ class Post
     /** Формат даты по умолчанию (из настроек, задаётся из ContentManager) */
     public string $dateFormat = 'd.m.Y';
 
+    /**
+     * Приставки адресов из настроек (Настройки → SEO), задаются из
+     * ContentManager: 'blog' → /blog/<рубрика>/<пост>/, 'category' →
+     * /category/<рубрика>/. Пусто — адреса как были, это и есть значение
+     * по умолчанию.
+     */
+    public string $postPrefix = '';
+    public string $categoryPrefix = '';
+
     /** Тело поста; null — ещё не загружено (посты из индекса кэша загружают тело лениво) */
     private ?string $body;
 
@@ -130,7 +139,20 @@ class Post
     {
         $base = rtrim($this->siteUrl, '/');
         $cat = $this->category !== '' ? $this->category : self::DEFAULT_CATEGORY;
-        return $base . '/' . $cat . '/' . $this->slug . '/';
+        $prefix = $this->postPrefix !== '' ? $this->postPrefix . '/' : '';
+        return $base . '/' . $prefix . $cat . '/' . $this->slug . '/';
+    }
+
+    /**
+     * URL рубрики этого поста. Отдельный метод, а не склейка в теме: с
+     * приставкой из настроек адрес рубрики меняется, и собирать его в
+     * каждом шаблоне заново — верный способ разъехаться с роутером.
+     */
+    public function categoryUrl(): string
+    {
+        $cat = $this->category !== '' ? $this->category : self::DEFAULT_CATEGORY;
+        $prefix = $this->categoryPrefix !== '' ? $this->categoryPrefix . '/' : '';
+        return rtrim($this->siteUrl, '/') . '/' . $prefix . $cat . '/';
     }
 
     /**

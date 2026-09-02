@@ -485,6 +485,25 @@ shown as icons in the theme footer. Empty fields aren't displayed.
 **Maintenance mode:** temporarily show guests a 503 with your text while you edit the
 site (people logged into the admin see the site as usual).
 
+**URLs:** optional prefixes for post and category addresses. Leave them empty and
+nothing changes — a post lives at `/category/post/` and a section at `/category/`, as
+before. Fill them in and the addresses move: with a post prefix of `blog` a post becomes
+`/blog/news/hello/`, with a category prefix of `category` a section becomes
+`/category/news/`.
+
+Two reasons to use them:
+
+- **A page and a category with the same slug.** Without a prefix they compete for one
+  address and the page wins. Move categories under a prefix and both work.
+- **Moving from another CMS.** If your old site kept posts under `/blog/…`, set the
+  prefix and the addresses match — the links people already have keep working.
+
+Old addresses are not lost: they answer with a **301 redirect** to the new ones, and so
+do the redirects deeno records when you rename a post. Sitemap, RSS and the links in
+the theme move over on their own. A prefix is a single segment of latin letters, digits
+and hyphens; service words (`admin`, `tag`, `search`, `author`, `media`, `page`,
+`posts`) and four digits (that's a date archive) are rejected and read as "no prefix".
+
 **RSS and Sitemap:** enable `/rss.xml` and `/sitemap.xml`, the number of posts in the
 feed.
 

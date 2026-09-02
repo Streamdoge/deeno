@@ -181,6 +181,23 @@ $canEditSite = !empty($isSiteAdmin);
       </div>
 
       <div class="card">
+        <h2 class="card__title"><?= e(t('Адреса')) ?></h2>
+        <?php /* Приставки пустые по умолчанию: включать их на живом сайте —
+                 это переезд всех адресов, пусть и со 301. */ ?>
+        <label class="field">
+          <span class="field__label"><?= e(t('Приставка в адресах постов')) ?></span>
+          <input type="text" name="post_prefix" value="<?= $c('post_prefix') ?>" placeholder="<?= e(t('без приставки')) ?>">
+          <span class="field__hint"><?= e(t('Например blog: /blog/рубрика/статья/. Пусто — /рубрика/статья/.')) ?></span>
+        </label>
+        <label class="field">
+          <span class="field__label"><?= e(t('Приставка в адресах рубрик')) ?></span>
+          <input type="text" name="category_prefix" value="<?= $c('category_prefix') ?>" placeholder="<?= e(t('без приставки')) ?>">
+          <span class="field__hint"><?= e(t('Например category: /category/рубрика/. Разводит совпадающие адреса рубрики и страницы.')) ?></span>
+        </label>
+        <p class="field__hint"><?= e(t('Старые адреса продолжат работать: они отдают 301 на новые.')) ?></p>
+      </div>
+
+      <div class="card">
         <h2 class="card__title"><?= e(t('Sitemap')) ?></h2>
         <?php /* RSS-лента переехала в одноимённый плагин: адрес, автодискавери
                  и число записей — там же (Плагины → RSS feed → настройки). */ ?>

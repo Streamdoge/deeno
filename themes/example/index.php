@@ -72,7 +72,7 @@ $categoryManager = new CategoryManager(); // человекочитаемые н
             <span><?= $e($post->author) ?></span>
           <?php endif; ?>
           <?php if ($post->category): ?>
-            <a href="<?= $e($site->url . '/' . $post->category . '/') ?>"><?= $e($categoryManager->get($post->category)['title']) ?></a>
+            <a href="<?= $e($post->categoryUrl()) ?>"><?= $e($categoryManager->get($post->category)['title']) ?></a>
           <?php endif; ?>
         </div>
         <?php if (!empty($post->tags)): ?>
@@ -101,7 +101,7 @@ $categoryManager = new CategoryManager(); // человекочитаемые н
       } elseif (isset($archive)) {
           $base .= $archive['year'] . '/' . ($archive['month'] !== null ? sprintf('%02d', $archive['month']) . '/' : '');
       } elseif (isset($category) && $category !== '') {
-          $base .= $category . '/';
+          $base = $site->categoryUrl($category);
       }
       $prevUrl = $currentPage > 2 ? $base . 'page/' . ($currentPage - 1) . '/' : $base;
       $nextUrl = $base . 'page/' . ($currentPage + 1) . '/';

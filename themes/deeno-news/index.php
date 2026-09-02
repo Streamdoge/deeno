@@ -52,7 +52,7 @@ $categoryManager = new CategoryManager();
         <div class="brick__body">
           <p class="brick__meta">
             <?php $postCategorySlug = $post->category !== '' ? $post->category : Post::DEFAULT_CATEGORY; ?>
-            <a href="<?= $e($site->url . '/' . $postCategorySlug . '/') ?>"><?= $e($categoryManager->get($postCategorySlug)['title']) ?></a>
+            <a href="<?= $e($site->categoryUrl($postCategorySlug)) ?>"><?= $e($categoryManager->get($postCategorySlug)['title']) ?></a>
             <span><?= $e($post->date()) ?></span>
           </p>
           <h2 class="brick__title"><a href="<?= $e($post->url()) ?>"><?= $e($post->title) ?></a></h2>
@@ -74,7 +74,7 @@ $categoryManager = new CategoryManager();
       } elseif (isset($archive)) {
           $base .= $archive['year'] . '/' . ($archive['month'] !== null ? sprintf('%02d', $archive['month']) . '/' : '');
       } elseif (isset($category) && $category !== '') {
-          $base .= $category . '/';
+          $base = $site->categoryUrl($category);
       }
       $pageUrl = fn(int $n): string => $n <= 1 ? $base : $base . 'page/' . $n . '/';
     ?>

@@ -7,6 +7,19 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **URL prefixes for posts and categories.** Settings → **"URLs"** adds an optional
+  segment in front of post and category addresses: `blog` turns a post into
+  `/blog/news/hello/`, `category` turns a section into `/category/news/`. Both are
+  empty by default, so nothing moves unless you ask. It solves two things — a page and
+  a category that want the same slug (put categories under a prefix and both work), and
+  moving from a CMS that kept posts under `/blog/…`, where matching the old shape keeps
+  existing links alive. Old addresses answer with a **301** to the new ones, including
+  the redirects deeno writes when a post is renamed; sitemap, RSS and theme links follow
+  automatically. A prefix is one segment of latin letters, digits and hyphens — service
+  words and four-digit years are refused. Themes should build category links with
+  `$post->categoryUrl()` or `$site->categoryUrl($slug)` instead of gluing them by hand
+  (see [THEME.md](THEME.md)); the stock themes already do.
+
 - **Author feeds and date archives.** Every post already carries an author and a date,
   and now those lead somewhere: `/author/<login>/` lists what one person published,
   `/2026/` and `/2026/09/` list a year and a month, both paginated like any other feed.

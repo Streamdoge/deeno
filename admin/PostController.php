@@ -169,12 +169,8 @@ class PostController
         // Смена slug/категории у опубликованного поста → 301-редирект
         if (!$isNew) {
             $old = $this->loadOldMeta($this->cms->postsDir() . $filename);
-            if ($old !== null) {
-                $oldUrl = '/' . (($old['category'] ?? '') !== '' ? $old['category'] : Post::DEFAULT_CATEGORY) . '/' . ($old['slug'] ?? '') . '/';
-                $newUrl = '/' . ($meta['category'] !== '' ? $meta['category'] : Post::DEFAULT_CATEGORY) . '/' . $slug . '/';
-                if ($oldUrl !== $newUrl && ($old['slug'] ?? '') !== '') {
-                    (new RedirectManager())->add($oldUrl, $newUrl);
-                }
+            if ($old !== null && ($old['slug'] ?? '') !== '') {
+                $this->addRedirect((string)($old['category'] ?? ''), (string)$old['slug'], $meta['category'], $slug);
             }
         }
 
@@ -317,12 +313,9 @@ class PostController
 
         // У поста URL зависит от slug/категории в шапке — как и при обычном
         // сохранении, старый адрес отправляем 301-м на новый
-        if ($type === 'post') {
-            $oldUrl = '/' . (($old['category'] ?? '') !== '' ? $old['category'] : Post::DEFAULT_CATEGORY) . '/' . ($old['slug'] ?? '') . '/';
-            $newUrl = '/' . (($meta['category'] ?? '') !== '' ? $meta['category'] : Post::DEFAULT_CATEGORY) . '/' . ($meta['slug'] ?? '') . '/';
-            if ($oldUrl !== $newUrl && ($old['slug'] ?? '') !== '' && ($meta['slug'] ?? '') !== '') {
-                (new RedirectManager())->add($oldUrl, $newUrl);
-            }
+        if ($type === 'post' && ($old['slug'] ?? '') !== '' && ($meta['slug'] ?? '') !== '') {
+            $this->addRedirect((string)($old['category'] ?? ''), (string)$old['slug'],
+                (string)($meta['category'] ?? ''), (string)$meta['slug']);
         }
 
         Hooks::run('post.saved', ['file' => $filename, 'meta' => $meta, 'new' => false, 'type' => $type, 'restored' => $id]);
@@ -389,4 +382,38 @@ class PostController
         }
         return $name;
     }
+
+    /**
+     * Путь поста для таблицы 301-редиректов: /рубрика/слаг/ или
+     * /приставка/рубрика/слаг/, если приставка задана в настройках.
+     * Зеркало Post::url(), только без домена.
+     */
+    private function postPath(string $category, string $slug): string
+    {
+        $prefix = ContentManager::normalizePrefix($this->config['post_prefix'] ?? '');
+        $cat = $category !== '' ? $category : Post::DEFAULT_CATEGORY;
+        return '/' . ($prefix !== '' ? $prefix . '/' : '') . $cat . '/' . $slug . '/';
+    }
+
+    /**
+     * Записать 301 со старого адреса на новый. При заданной приставке кладём
+     * ещё и бесприставочный вариант старого адреса: ссылки, розданные до
+     * включения приставки, ведут туда же.
+     */
+    private function addRedirect(string $oldCategory, string $oldSlug, string $newCategory, string $newSlug): void
+    {
+        $oldUrl = $this->postPath($oldCategory, $oldSlug);
+        $newUrl = $this->postPath($newCategory, $newSlug);
+        if ($oldUrl === $newUrl) {
+            return;
+        }
+        $redirects = new RedirectManager();
+        $redirects->add($oldUrl, $newUrl);
+
+        $bare = '/' . ($oldCategory !== '' ? $oldCategory : Post::DEFAULT_CATEGORY) . '/' . $oldSlug . '/';
+        if ($bare !== $oldUrl && $bare !== $newUrl) {
+            $redirects->add($bare, $newUrl);
+        }
+    }
+
 }

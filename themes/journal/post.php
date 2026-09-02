@@ -9,7 +9,7 @@ $postCategorySlug = $post->category !== '' ? $post->category : Post::DEFAULT_CAT
 <article class="article">
   <header class="article__head">
     <p class="article__eyebrow">
-      <a href="<?= $e($site->url . '/' . $postCategorySlug . '/') ?>"><?= $e($categoryManager->get($postCategorySlug)['title']) ?></a>
+      <a href="<?= $e($site->categoryUrl($postCategorySlug)) ?>"><?= $e($categoryManager->get($postCategorySlug)['title']) ?></a>
       · <?= $e($post->date()) ?>
       <?php if ($post->author): ?> · <?= $e($post->author) ?><?php endif; ?>
     </p>

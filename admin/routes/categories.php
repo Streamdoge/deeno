@@ -18,7 +18,7 @@ defined('FFC_ADMIN') or exit;
 if ($action === 'categories') {
     requireRole(['admin', 'editor'], $user);
     require_once dirname(__DIR__) . '/CategoryController.php';
-    $catController = new CategoryController($cms);
+    $catController = new CategoryController($cms, $config);
 
     // Новая категория без единого поста — только метаданные (POST + CSRF)
     if ($sub === 'create' && $isPost) {

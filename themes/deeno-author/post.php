@@ -21,7 +21,7 @@ $bio = $site->tagline !== '' ? $site->tagline : $site->description;
   <header class="entry__head">
     <p class="entry__meta">
       <span><?= $e($post->date()) ?></span>
-      <a href="<?= $e($site->url . '/' . $postCategorySlug . '/') ?>"><?= $e($categoryManager->get($postCategorySlug)['title']) ?></a>
+      <a href="<?= $e($site->categoryUrl($postCategorySlug)) ?>"><?= $e($categoryManager->get($postCategorySlug)['title']) ?></a>
       <span><?= $readTime($post) ?>&nbsp;<?= $e($tr('мин')) ?></span>
     </p>
     <h1 class="entry__title"><?= $e($post->title) ?></h1>

@@ -46,7 +46,7 @@ $byCat    = $postsByCat ?? [];
       <div class="doc-index">
         <?php foreach ($secList as $s): ?>
           <section class="doc-index__sec">
-            <h2><a href="<?= $e($site->url . '/' . $s . '/') ?>"><?= $e($categoryManager->get($s)['title']) ?></a></h2>
+            <h2><a href="<?= $e($site->categoryUrl($s)) ?>"><?= $e($categoryManager->get($s)['title']) ?></a></h2>
             <ul class="doc-list">
               <?php foreach ($byCat[$s] as $p): ?>
                 <li><a href="<?= $e($p->url()) ?>"><?= $e($p->title) ?></a></li>
