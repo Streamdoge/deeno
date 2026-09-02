@@ -15,6 +15,18 @@ class BackupManager
         'system/plugin-data.php', // сохранённые настройки плагинов
     ];
 
+    /** Расписание автобэкапа: ключ настройки => интервал в секундах */
+    public const SCHEDULES = [
+        'off'     => 0,
+        'daily'   => 86400,
+        'weekly'  => 604800,
+        'monthly' => 2592000,
+    ];
+
+    /** Сколько архивов держать по умолчанию (0 — не удалять ничего) */
+    public const DEFAULT_KEEP = 7;
+
+    private array $config;
     private string $root;
     private string $backupsDir;
     /** Старое место внутри сайта: оттуда читаем, но новые архивы туда не пишем */
@@ -22,6 +34,7 @@ class BackupManager
 
     public function __construct(array $config = [])
     {
+        $this->config     = $config;
         $this->root       = (defined('ROOT_DIR') ? ROOT_DIR : dirname(__DIR__)) . '/';
         $this->legacyDir  = $this->root . 'backups/';
         $this->backupsDir = $this->resolveDir($config);
@@ -154,6 +167,109 @@ class BackupManager
 
         $zip->close();
         return is_file($path) ? ['file' => $name] : ['error' => 'ZIP не был записан.'];
+    }
+
+    // ----------------------------------------------------------------
+    // Расписание
+    // ----------------------------------------------------------------
+
+    /** Выбранное расписание из настроек ('off', если задано что-то незнакомое) */
+    public function schedule(): string
+    {
+        $value = (string)($this->config['backup_schedule'] ?? 'off');
+        return isset(self::SCHEDULES[$value]) ? $value : 'off';
+    }
+
+    /** Сколько архивов хранить: 0 — не удалять */
+    public function keep(): int
+    {
+        $keep = $this->config['backups_keep'] ?? self::DEFAULT_KEEP;
+        return max(0, min(100, (int)$keep));
+    }
+
+    /**
+     * Пора ли делать автобэкап. Смотрим на время последнего архива, а не на
+     * отметку в конфиге: файлы и есть состояние, а конфиг тогда пришлось бы
+     * переписывать на каждый запрос админки.
+     */
+    public function scheduleDue(): bool
+    {
+        $interval = self::SCHEDULES[$this->schedule()];
+        if ($interval === 0) {
+            return false;
+        }
+        $all = $this->all();
+        $last = $all === [] ? 0 : (int)$all[0]['mtime'];
+        return time() - $last >= $interval;
+    }
+
+    /**
+     * Сделать автобэкап, если пора, и подчистить старые.
+     *
+     * Возвращает ['file' => имя] при создании, ['skipped' => true] когда не
+     * пора, ['error' => текст] при неудаче. Вызывается из админки при заходе
+     * и из system/cron.php — на хостингах без крона первое остаётся
+     * единственным способом, поэтому оно и есть основной путь.
+     *
+     * Параллельные запросы разводит файл-замок: без него два одновременных
+     * захода в панель сделали бы два архива подряд.
+     */
+    public function runScheduled(): array
+    {
+        if (!$this->scheduleDue()) {
+            return ['skipped' => true];
+        }
+        if (!is_dir($this->backupsDir) && !@mkdir($this->backupsDir, 0700, true)) {
+            return ['error' => 'Нет прав на запись в каталог бэкапов.'];
+        }
+        $lock = $this->backupsDir . '.auto.lock';
+        $fh   = @fopen($lock, 'c');
+        if ($fh === false) {
+            return ['error' => 'Нет прав на запись в каталог бэкапов.'];
+        }
+        if (!flock($fh, LOCK_EX | LOCK_NB)) {
+            fclose($fh);
+            return ['skipped' => true];   // другой запрос уже занят этим
+        }
+        // Проверяем ещё раз под замком: пока ждали, сосед мог всё сделать
+        if (!$this->scheduleDue()) {
+            flock($fh, LOCK_UN);
+            fclose($fh);
+            return ['skipped' => true];
+        }
+
+        $result = $this->create();
+        flock($fh, LOCK_UN);
+        fclose($fh);
+
+        if (isset($result['file'])) {
+            $this->prune();
+        }
+        return $result;
+    }
+
+    /**
+     * Удалить самые старые архивы сверх лимита. Ротация нужна ровно потому,
+     * что автобэкап иначе забьёт диск; ручные архивы участвуют наравне —
+     * иначе лимит ничего не ограничивает.
+     *
+     * @return int сколько файлов удалено
+     */
+    public function prune(): int
+    {
+        $keep = $this->keep();
+        if ($keep === 0) {
+            return 0;
+        }
+        $all = $this->all();          // новые сверху
+        $extra = array_slice($all, $keep);
+        $removed = 0;
+        foreach ($extra as $item) {
+            if ($this->delete((string)$item['name'])) {
+                $removed++;
+            }
+        }
+        return $removed;
     }
 
     /**

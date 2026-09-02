@@ -1644,6 +1644,11 @@ body.is-locked {
   border-top: 1px solid var(--hairline);
 }
 
+/* Расписание автобэкапа: два поля и кнопка в строку, как фильтры списка */
+.backup-schedule { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.backup-schedule .field { margin: 0; }
+.backup-schedule select, .backup-schedule input { min-width: 160px; }
+
 /* «См. также» пользуется оформлением джамп-бара целиком. Своего здесь два
    правила: пункты этого списка — кнопки (в палитре — ссылки), поэтому гасим
    рамку и фон от браузера; и отметка уже добавленного поста, чтобы повторный

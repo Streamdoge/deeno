@@ -7,6 +7,19 @@ defined('FFC_ADMIN') or exit;
  *  @var string $backupsDir  @var bool $backupsSafe */
 ?>
 
+<?php
+/** @var string $backupSchedule  @var int $backupKeep  @var string[] $schedules  @var bool $backupSaved */
+$scheduleLabels = [
+    'off'     => t('Не создавать'),
+    'daily'   => t('Раз в сутки'),
+    'weekly'  => t('Раз в неделю'),
+    'monthly' => t('Раз в месяц'),
+];
+?>
+
+<?php if (!empty($backupSaved)): ?>
+  <div class="alert alert--success" data-toast><?= e(t('Сохранено.')) ?></div>
+<?php endif; ?>
 <?php if (!empty($backupOk)): ?>
   <div class="alert alert--success" data-toast><?= e(t('Бэкап создан.')) ?></div>
 <?php elseif (!empty($backupDeleted)): ?>
@@ -30,6 +43,31 @@ defined('FFC_ADMIN') or exit;
     — <?= e(t('внутри сайта; надёжнее вынести за его пределы (см. документацию)')) ?>
   <?php endif; ?>
 </p>
+
+<div class="card">
+  <h2 class="card__title"><?= e(t('Автоматически')) ?></h2>
+  <form method="post" action="<?= e($adminBase) ?>backups/schedule/" class="backup-schedule">
+    <?= $security->csrfField() ?>
+    <label class="field">
+      <span class="field__label"><?= e(t('Создавать бэкап')) ?></span>
+      <select name="backup_schedule">
+        <?php foreach ($schedules as $key): ?>
+          <option value="<?= e($key) ?>" <?= $backupSchedule === $key ? 'selected' : '' ?>><?= e($scheduleLabels[$key] ?? $key) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </label>
+    <label class="field">
+      <span class="field__label"><?= e(t('Хранить копий')) ?></span>
+      <input type="number" name="backups_keep" min="0" max="100" value="<?= (int)$backupKeep ?>">
+    </label>
+    <button type="submit" class="btn btn--secondary"><?= e(t('Сохранить')) ?></button>
+  </form>
+  <p class="field__hint" style="margin:12px 0 0">
+    <?= e(t('Проверка идёт при заходе на «Обзор». Надёжнее — крон раз в сутки:')) ?>
+    <code>php <?= e(rtrim(ROOT_DIR, '/')) ?>/system/cron.php</code>.
+    <?= e(t('Лишние архивы сверх лимита удаляются, начиная с самых старых; 0 — не удалять.')) ?>
+  </p>
+</div>
 
 <div class="card">
 <?php if (empty($backupsList)): ?>

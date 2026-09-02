@@ -401,6 +401,26 @@ line; the file name then carries a random suffix so the URL can't be guessed. Yo
 also set the location yourself with `"backups_dir": "/absolute/path"` in `config.php`.
 Archives created before this change stay visible and downloadable.
 
+### Backups on a schedule
+
+The **Automatic** card at the top of the page turns on unattended backups: every day,
+week or month, plus **how many copies to keep** (older ones are deleted first; `0`
+keeps everything, and the limit counts manual archives too).
+
+deeno checks the schedule when someone opens the **dashboard** — no cron needed, but
+it also means a site nobody visits gets no backups, and the person who opens the panel
+waits while the archive is built. On any host with cron, point it at the bundled script
+instead:
+
+```
+0 4 * * *  php /home/user/yoursite/system/cron.php
+```
+
+(The PHP path differs per host — cPanel-style hosts often need something like
+`/opt/cpanel/ea-php83/root/usr/bin/php`.) The script only acts when the schedule says
+it's due, so running it daily is fine for a weekly or monthly setting; it prints a line
+when an archive is created and stays quiet otherwise. It refuses to run over HTTP.
+
 ### Manual restore
 
 There's no ready "Restore" button in the interface — if something goes wrong, restore

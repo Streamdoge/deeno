@@ -20,6 +20,8 @@
     "article_order": "manual",
     "revisions_keep": 10,
     "activity_log": true,
+    "backup_schedule": "off",
+    "backups_keep": 7,
     "post_prefix": "",
     "category_prefix": "",
     "smtp_host": "",

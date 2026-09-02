@@ -46,6 +46,24 @@ if ($action === 'backups') {
         exit;
     }
 
+    // Расписание автобэкапа (POST + CSRF). Живёт на этой же странице:
+    // настройка бессмысленна в отрыве от списка архивов
+    if ($sub === 'schedule' && $isPost) {
+        if (!$security->verifyCsrf($_POST['csrf'] ?? null)) {
+            csrfFail();
+        }
+        $schedule = (string)($_POST['backup_schedule'] ?? 'off');
+        $merged = array_merge($config, [
+            'backup_schedule' => isset(BackupManager::SCHEDULES[$schedule]) ? $schedule : 'off',
+            'backups_keep'    => max(0, min(100, (int)($_POST['backups_keep'] ?? BackupManager::DEFAULT_KEEP))),
+        ]);
+        if (!DataFile::writeMigrating(ROOT_DIR . '/config', $merged)) {
+            adminRedirect($adminBase . 'backups/?backup_err=' . urlencode(t('Не удалось записать config.json (права на запись?).')));
+        }
+        activityLog('settings.saved', 'backups');
+        adminRedirect($adminBase . 'backups/?saved=1');
+    }
+
     if ($sub === 'delete' && $isPost) {
         if (!$security->verifyCsrf($_POST['csrf'] ?? null)) {
             csrfFail();
@@ -63,6 +81,10 @@ if ($action === 'backups') {
         'backupOk'      => isset($_GET['backup_ok']),
         'backupDeleted' => isset($_GET['backup_deleted']),
         'backupErr'     => (string)($_GET['backup_err'] ?? ''),
+        'backupSaved'   => isset($_GET['saved']),
+        'backupSchedule' => $backups->schedule(),
+        'backupKeep'    => $backups->keep(),
+        'schedules'     => array_keys(BackupManager::SCHEDULES),
     ]);
     exit;
 }

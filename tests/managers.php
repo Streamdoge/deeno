@@ -1126,6 +1126,84 @@ if ($hookRevs !== []) {
 }
 
 // ────────────────────────────────────────────────────────────
+section('Планировщик бэкапов');
+
+$bkDir = $TMP . '/backups/';
+@mkdir($bkDir, 0700, true);
+$cleanBackups = function () use ($bkDir): void {
+    foreach (glob($bkDir . '*.zip') ?: [] as $f) { @unlink($f); }
+};
+$fakeBackup = function (string $name, int $age) use ($bkDir): void {
+    file_put_contents($bkDir . $name, 'zip');
+    @touch($bkDir . $name, time() - $age);
+};
+// Каталог внутри сайта — фоллбэк BackupManager, когда выше писать некуда
+$bkCfg = ['backups_dir' => $bkDir];
+
+$cleanBackups();
+$off = new BackupManager($bkCfg + ['backup_schedule' => 'off']);
+eq('off', $off->schedule(), 'расписание по умолчанию выключено');
+eq(false, $off->scheduleDue(), 'выключенное расписание никогда не «пора»');
+eq(BackupManager::DEFAULT_KEEP, $off->keep(), 'лимит хранения по умолчанию');
+
+$bad = new BackupManager($bkCfg + ['backup_schedule' => 'каждую минуту']);
+eq('off', $bad->schedule(), 'незнакомое расписание читается как «выключено»');
+
+$daily = new BackupManager($bkCfg + ['backup_schedule' => 'daily']);
+eq(true, $daily->scheduleDue(), 'ни одного архива — пора делать первый');
+
+$fakeBackup('backup-2026-09-01-120000-aaaaaaaaaaaa.zip', 3600);
+eq(false, $daily->scheduleDue(), 'свежий архив есть — ждём сутки');
+$cleanBackups();
+$fakeBackup('backup-2026-08-30-120000-bbbbbbbbbbbb.zip', 90000);
+eq(true, $daily->scheduleDue(), 'архив старше суток — снова пора');
+
+$weekly = new BackupManager($bkCfg + ['backup_schedule' => 'weekly']);
+eq(false, $weekly->scheduleDue(), 'для недельного расписания сутки — не срок');
+
+// Ротация: лишние удаляются, начиная с самых старых
+$cleanBackups();
+foreach ([10, 20, 30, 40, 50] as $i => $age) {
+    $fakeBackup(sprintf('backup-2026-08-%02d-120000-%012d.zip', $i + 1, $i), $age * 1000);
+}
+$keeper = new BackupManager($bkCfg + ['backups_keep' => 2]);
+eq(5, count($keeper->all()), 'фикстура: пять архивов');
+eq(3, $keeper->prune(), 'ротация удалила лишние');
+$left = array_map(fn(array $b) => $b['name'], $keeper->all());
+eq(2, count($left), 'осталось ровно столько, сколько велено хранить');
+ok(strpos($left[0], '-000000000000.zip') !== false, 'остались самые свежие');
+
+$noPrune = new BackupManager($bkCfg + ['backups_keep' => 0]);
+eq(0, $noPrune->prune(), 'ноль в настройке — ничего не удаляем');
+eq(2, count($noPrune->all()), 'архивы на месте');
+
+// runScheduled: не пора → ничего не делает
+$cleanBackups();
+$fakeBackup('backup-2026-09-02-120000-cccccccccccc.zip', 60);
+$res = (new BackupManager($bkCfg + ['backup_schedule' => 'daily']))->runScheduled();
+ok(isset($res['skipped']), 'не пора — runScheduled() молчит');
+eq(1, count((new BackupManager($bkCfg))->all()), 'лишнего архива не появилось');
+
+// runScheduled: пора → архив создан и ротация применена
+if (class_exists('ZipArchive')) {
+    $cleanBackups();
+    foreach ([1, 2, 3] as $i) {
+        // Суффикс имени — hex: другие имена BackupManager своими не считает
+        $fakeBackup(sprintf('backup-2026-07-%02d-120000-%012d.zip', $i, 900 + $i), 900000 + $i);
+    }
+    $runner = new BackupManager($bkCfg + ['backup_schedule' => 'daily', 'backups_keep' => 2]);
+    $res = $runner->runScheduled();
+    ok(isset($res['file']), 'пора — архив создан');
+    eq(2, count($runner->all()), 'после создания сработала ротация');
+    ok(is_file($bkDir . (string)($res['file'] ?? '')), 'новый архив лежит на диске');
+} else {
+    ok(true, '(ZipArchive недоступен — создание архива пропущено)');
+    ok(true, '(ротация после создания пропущена)');
+    ok(true, '(проверка файла пропущена)');
+}
+$cleanBackups();
+
+// ────────────────────────────────────────────────────────────
 section('«См. также» — ручные связи между постами');
 
 $relDir = $TMP . '/content/posts';

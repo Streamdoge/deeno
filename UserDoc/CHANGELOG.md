@@ -7,6 +7,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Backups on a schedule.** The Backups page can now make them by itself — daily,
+  weekly or monthly — and keep only the last N archives, deleting the oldest first.
+  The schedule is checked when the dashboard is opened, so it works on hosting without
+  cron; where cron exists, `php system/cron.php` does the same without making anyone
+  wait and without depending on someone visiting the panel. Automatic archives are
+  marked as such in the activity log. Nothing is scheduled by default.
+
 - **"See also" — hand-picked links between posts.** The editor gets a **See also**
   field: pick posts from a searchable list (or type slugs), and the theme's "Read also"
   block shows exactly those, in your order, instead of guessing. Themes need no changes

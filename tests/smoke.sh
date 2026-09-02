@@ -863,6 +863,36 @@ sed -i.bak 's/"maintenance_mode":false/"maintenance_mode":true/' "$TMP/config.ph
 check "обслуживание: гость → 503"            503 "$BASE/"
 check "обслуживание: админ проходит → 200"   200 -b "$JAR" "$BASE/"
 
+
+echo "Планировщик бэкапов:"
+check "расписание без CSRF → 403"  403 -b "$JAR" -X POST "$BASE/admin/backups/schedule/"
+CSRF_B="$(curl -s -b "$JAR" "$BASE/admin/backups/" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//; s/"//')"
+cfgValue() { php -r '$c = json_decode(preg_replace("/^<\?php.*?\?>/s", "", file_get_contents($argv[1])), true); echo (string)($c[$argv[2]] ?? "");' "$TMP/config.php" "$1"; }
+
+curl -s -o /dev/null -b "$JAR" -X POST "$BASE/admin/backups/schedule/" \
+    --data-urlencode "csrf=$CSRF_B" --data-urlencode "backup_schedule=weekly" --data-urlencode "backups_keep=3"
+if [ "$(cfgValue backup_schedule)" = "weekly" ] && [ "$(cfgValue backups_keep)" = "3" ]; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m расписание и лимит сохранены в конфиг\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ расписание в конфиг не записалось (%s / %s)\033[0m\n' "$(cfgValue backup_schedule)" "$(cfgValue backups_keep)"
+fi
+
+# Мусорное значение расписания и лимит за пределами — приводятся к безопасным
+curl -s -o /dev/null -b "$JAR" -X POST "$BASE/admin/backups/schedule/" \
+    --data-urlencode "csrf=$CSRF_B" --data-urlencode "backup_schedule=каждую-минуту" --data-urlencode "backups_keep=999"
+if [ "$(cfgValue backup_schedule)" = "off" ] && [ "$(cfgValue backups_keep)" = "100" ]; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m незнакомое расписание → «выключено», лимит обрезан\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ мусорное расписание попало в конфиг\033[0m\n'
+fi
+
+# Крон-скрипт запускается только из командной строки
+if php -r 'echo (int)(strpos(file_get_contents($argv[1]), "PHP_SAPI !== \x27cli\x27") !== false);' "$ROOT/system/cron.php" | grep -q 1; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m cron.php отказывается работать не из CLI\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ в cron.php нет запрета на запуск из веба\033[0m\n'
+fi
+
 echo ""
 if [ "$FAIL" -eq 0 ]; then
     printf '\033[32mSmoke: все %d проверок прошли ✓\033[0m\n' "$PASS"
