@@ -3,7 +3,7 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.0] — 2026-09-02
 
 ### Added
 
@@ -39,6 +39,11 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **The plugin settings button was not square.** In a plugin row it inherited
+  plain small-button padding and rendered as a 36×26 rectangle next to the 28×28
+  delete icon, so the row looked assembled from two different sets. Both buttons
+  are the same quiet square now, and colour only arrives on hover — indigo for
+  settings, red for delete.
 - **PLUGINS.md documented the wrong payload for `post.saved`** — it promised a
   `filename` key that the event never sent (the real one is `file`), so the ping
   example copied from the docs silently did nothing. The reference now matches the
