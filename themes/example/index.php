@@ -3,13 +3,16 @@
 /**
  * index.php — списки постов. Один файл на четыре случая:
  *   • главная (лента),            • результаты поиска ($searchQuery),
- *   • страница тега ($tag),       • страница категории ($category).
+ *   • страница тега ($tag),       • страница категории ($category),
+ *   • лента автора ($author),     • архив по дате ($archive).
  *
  * Переменные списка: $posts (Post[]), $total, $perPage, $page (номер страницы),
- * $category / $categoryTitle / $categoryDescription, $tag, $searchQuery.
+ * $category / $categoryTitle / $categoryDescription, $tag, $searchQuery,
+ * $author ['username', 'name'], $archive ['year', 'month', 'title'].
  */
 $e = fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
-$isHome = !isset($searchQuery) && !isset($tag) && (!isset($category) || $category === '');
+$isHome = !isset($searchQuery) && !isset($tag) && !isset($author) && !isset($archive)
+    && (!isset($category) || $category === '');
 $currentPage = $page ?? 1;
 $categoryManager = new CategoryManager(); // человекочитаемые названия категорий по slug
 ?>
@@ -32,6 +35,16 @@ $categoryManager = new CategoryManager(); // человекочитаемые н
   <header class="list-header">
     <p class="list-header__eyebrow">Тег</p>
     <h1 class="list-header__title"><?= $e($tag) ?></h1>
+  </header>
+<?php elseif (isset($author)): ?>
+  <header class="list-header">
+    <p class="list-header__eyebrow">Автор</p>
+    <h1 class="list-header__title"><?= $e($author['name']) ?></h1>
+  </header>
+<?php elseif (isset($archive)): ?>
+  <header class="list-header">
+    <p class="list-header__eyebrow">Архив</p>
+    <h1 class="list-header__title"><?= $e($archive['title']) ?></h1>
   </header>
 <?php elseif (isset($category) && $category !== ''): ?>
   <header class="list-header">
@@ -82,7 +95,14 @@ $categoryManager = new CategoryManager(); // человекочитаемые н
   <?php if (isset($total, $perPage) && $total > $perPage): ?>
     <?php
       $totalPages = (int)ceil($total / $perPage);
-      $base = $site->url . '/' . (isset($category) && $category !== '' ? $category . '/' : '');
+      $base = $site->url . '/';
+      if (isset($author)) {
+          $base .= 'author/' . rawurlencode($author['username']) . '/';
+      } elseif (isset($archive)) {
+          $base .= $archive['year'] . '/' . ($archive['month'] !== null ? sprintf('%02d', $archive['month']) . '/' : '');
+      } elseif (isset($category) && $category !== '') {
+          $base .= $category . '/';
+      }
       $prevUrl = $currentPage > 2 ? $base . 'page/' . ($currentPage - 1) . '/' : $base;
       $nextUrl = $base . 'page/' . ($currentPage + 1) . '/';
     ?>

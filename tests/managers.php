@@ -1105,6 +1105,51 @@ if ($hookRevs !== []) {
 }
 
 // ────────────────────────────────────────────────────────────
+section('Архивы по датам и ленты авторов');
+
+$arcCfg = ['site_url' => 'https://example.test', 'date_format' => 'd.m.Y'];
+$arcDir = $TMP . '/content/posts';
+foreach (glob($arcDir . '/*.md') ?: [] as $f) { @unlink($f); }
+$mk = function (string $file, string $date, string $author, string $status = 'published') use ($arcDir): void {
+    file_put_contents($arcDir . '/' . $file, "---\ntitle: {$file}\nslug: " . basename($file, '.md')
+        . "\nstatus: {$status}\nauthor: {$author}\ncategory: novosti\ndate: {$date}\n---\nТекст.\n");
+};
+$mk('a1.md', '2026-09-02', 'admin');
+$mk('a2.md', '2026-09-20', 'admin');
+$mk('a3.md', '2026-08-15', 'petya');
+$mk('a4.md', '2025-12-01', 'petya');
+$mk('a5.md', '2026-09-30', 'petya', 'draft');
+
+$arcCms = new ContentManager($arcCfg);
+eq(2, count($arcCms->posts(0, ['year' => 2026, 'month' => 9])), 'архив месяца: два опубликованных (черновик отсеян)');
+eq(3, count($arcCms->posts(0, ['year' => 2026])), 'архив года: сентябрь + август, без черновика');
+eq(1, count($arcCms->posts(0, ['year' => 2025])), 'прошлый год отделён от текущего');
+eq(0, count($arcCms->posts(0, ['year' => 2024])), 'год без постов пуст');
+eq(2, count($arcCms->posts(0, ['author' => 'admin'])), 'лента автора: только его посты');
+eq(0, count($arcCms->posts(0, ['author' => 'admin', 'year' => 2025])), 'фильтры складываются');
+
+// Черновик не должен попадать ни в архив, ни в ленту автора
+$draftInArchive = array_filter($arcCms->posts(0, ['year' => 2026, 'month' => 9]),
+    fn(Post $p) => $p->status === 'draft');
+eq([], array_values($draftInArchive), 'черновик не попадает в архив');
+
+$one = $arcCms->posts(0, ['year' => 2026, 'month' => 9])[0];
+eq('https://example.test/author/admin/', $arcCms->posts(0, ['author' => 'admin'])[0]->authorUrl(), 'Post::authorUrl()');
+eq('https://example.test/2026/09/', $one->archiveUrl(), 'Post::archiveUrl(): месяц по умолчанию');
+eq('https://example.test/2026/', $one->archiveUrl('year'), 'Post::archiveUrl(year)');
+
+$noAuthor = new Post(['title' => 'x', 'slug' => 'x', 'date' => '2026-09-01'], 'body', $arcDir . '/x.md');
+eq('', $noAuthor->authorUrl(), 'без автора ссылки на ленту нет');
+$noDate = new Post(['title' => 'x', 'slug' => 'x'], 'body', $arcDir . '/x.md');
+eq('', $noDate->archiveUrl(), 'без даты ссылки на архив нет');
+
+eq('Сентябрь', Lang::monthName(9), 'название месяца по-русски');
+eq('September', Lang::monthName(9, 'en'), 'название месяца по-английски');
+eq('', Lang::monthName(13), 'несуществующий месяц — пусто');
+
+foreach (glob($arcDir . '/*.md') ?: [] as $f) { @unlink($f); }
+
+// ────────────────────────────────────────────────────────────
 section('ActivityLog — журнал действий');
 
 $logFile = $TMP . '/system/logs/activity.log';

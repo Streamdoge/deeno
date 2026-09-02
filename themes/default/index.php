@@ -2,7 +2,8 @@
 
 <?php
 $e = fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
-$isHome = !isset($searchQuery) && !isset($tag) && (!isset($category) || $category === '');
+$isHome = !isset($searchQuery) && !isset($tag) && !isset($author) && !isset($archive)
+    && (!isset($category) || $category === '');
 $currentPage = $page ?? 1;
 $categoryManager = new CategoryManager();
 ?>
@@ -25,6 +26,16 @@ $categoryManager = new CategoryManager();
     <p class="list-header__eyebrow">Тег</p>
     <h1 class="list-header__title"><?= $e($tag) ?></h1>
   </header>
+<?php elseif (isset($author)): ?>
+  <header class="list-header">
+    <p class="list-header__eyebrow">Автор</p>
+    <h1 class="list-header__title"><?= $e($author['name']) ?></h1>
+  </header>
+<?php elseif (isset($archive)): ?>
+  <header class="list-header">
+    <p class="list-header__eyebrow">Архив</p>
+    <h1 class="list-header__title"><?= $e($archive['title']) ?></h1>
+  </header>
 <?php elseif (isset($category) && $category !== ''): ?>
   <header class="list-header">
     <p class="list-header__eyebrow">Категория</p>
@@ -45,9 +56,9 @@ $categoryManager = new CategoryManager();
           <a href="<?= $e($post->url()) ?>"><?= $e($post->title) ?></a>
         </h2>
         <div class="post-card__meta">
-          <span><?= $e($post->date()) ?></span>
+          <a href="<?= $e($post->archiveUrl()) ?>"><?= $e($post->date()) ?></a>
           <?php if ($post->author): ?>
-            <span><?= $e($post->author) ?></span>
+            <a href="<?= $e($post->authorUrl()) ?>"><?= $e($post->author) ?></a>
           <?php endif; ?>
           <?php if ($post->category): ?>
             <a href="<?= $e($site->url . '/' . $post->category . '/') ?>"><?= $e($categoryManager->get($post->category)['title']) ?></a>
@@ -71,8 +82,16 @@ $categoryManager = new CategoryManager();
   <?php if (isset($total, $perPage) && $total > $perPage): ?>
     <?php
       $totalPages = (int)ceil($total / $perPage);
-      // Для категории: /category/page/N/, для главной: /page/N/
-      $base = $site->url . '/' . (isset($category) && $category !== '' ? $category . '/' : '');
+      // Для категории: /category/page/N/, для автора: /author/имя/page/N/,
+      // для архива: /2026/09/page/N/, для главной: /page/N/
+      $base = $site->url . '/';
+      if (isset($author)) {
+          $base .= 'author/' . rawurlencode($author['username']) . '/';
+      } elseif (isset($archive)) {
+          $base .= $archive['year'] . '/' . ($archive['month'] !== null ? sprintf('%02d', $archive['month']) . '/' : '');
+      } elseif (isset($category) && $category !== '') {
+          $base .= $category . '/';
+      }
       $prevUrl = $currentPage > 2 ? $base . 'page/' . ($currentPage - 1) . '/' : $base;
       $nextUrl = $base . 'page/' . ($currentPage + 1) . '/';
     ?>

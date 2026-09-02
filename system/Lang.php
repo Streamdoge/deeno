@@ -31,6 +31,25 @@ class Lang
     }
 
     /**
+     * Название месяца для заголовка архива (/2026/09/).
+     *
+     * Свой список, а не strftime: та функция объявлена устаревшей в PHP 8.1,
+     * а IntlDateFormatter требует расширения intl, которого на shared-хостинге
+     * может не быть. Языков в deeno два, поэтому список короткий.
+     */
+    public static function monthName(int $month, string $langCode = 'ru'): string
+    {
+        $names = [
+            'ru' => ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+                     'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'],
+            'en' => ['January', 'February', 'March', 'April', 'May', 'June',
+                     'July', 'August', 'September', 'October', 'November', 'December'],
+        ];
+        $list = $names[$langCode] ?? $names['ru'];
+        return $list[$month - 1] ?? '';
+    }
+
+    /**
      * Перевод вне админки: классы вроде PostController/ThemeInstaller работают и
      * без неё (тесты, CLI), где функции t() не существует. Тогда возвращается
      * исходная русская строка — так же, как при отсутствующем переводе.

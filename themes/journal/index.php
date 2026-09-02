@@ -2,7 +2,8 @@
 
 <?php
 $e = fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
-$isHome = !isset($searchQuery) && !isset($tag) && (!isset($category) || $category === '');
+$isHome = !isset($searchQuery) && !isset($tag) && !isset($author) && !isset($archive)
+    && (!isset($category) || $category === '');
 $currentPage = $page ?? 1;
 $categoryManager = new CategoryManager();
 $catName = fn(string $slug): string => $categoryManager->get($slug !== '' ? $slug : Post::DEFAULT_CATEGORY)['title'];
@@ -26,6 +27,16 @@ if ($isHome && $currentPage === 1 && count($posts) > 1) {
   <header class="section-head">
     <p class="section-head__eyebrow">Тег</p>
     <h1 class="section-head__title"><?= $e($tag) ?></h1>
+  </header>
+<?php elseif (isset($author)): ?>
+  <header class="section-head">
+    <p class="section-head__eyebrow">Автор</p>
+    <h1 class="section-head__title"><?= $e($author['name']) ?></h1>
+  </header>
+<?php elseif (isset($archive)): ?>
+  <header class="section-head">
+    <p class="section-head__eyebrow">Архив</p>
+    <h1 class="section-head__title"><?= $e($archive['title']) ?></h1>
   </header>
 <?php elseif (isset($category) && $category !== ''): ?>
   <header class="section-head">
@@ -81,7 +92,14 @@ if ($isHome && $currentPage === 1 && count($posts) > 1) {
   <?php if (isset($total, $perPage) && $total > $perPage): ?>
     <?php
       $totalPages = (int)ceil($total / $perPage);
-      $base = $site->url . '/' . (isset($category) && $category !== '' ? $category . '/' : '');
+      $base = $site->url . '/';
+      if (isset($author)) {
+          $base .= 'author/' . rawurlencode($author['username']) . '/';
+      } elseif (isset($archive)) {
+          $base .= $archive['year'] . '/' . ($archive['month'] !== null ? sprintf('%02d', $archive['month']) . '/' : '');
+      } elseif (isset($category) && $category !== '') {
+          $base .= $category . '/';
+      }
       $prevUrl = $currentPage > 2 ? $base . 'page/' . ($currentPage - 1) . '/' : $base;
       $nextUrl = $base . 'page/' . ($currentPage + 1) . '/';
     ?>

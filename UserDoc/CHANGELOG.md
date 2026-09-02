@@ -7,6 +7,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Author feeds and date archives.** Every post already carries an author and a date,
+  and now those lead somewhere: `/author/<login>/` lists what one person published,
+  `/2026/` and `/2026/09/` list a year and a month, both paginated like any other feed.
+  Nothing has to be set up — the pages are built from posts as they are, and the stock
+  themes link the byline and the date on a card to them. An unknown login, an empty
+  month or a page past the end return 404 rather than an empty list, and drafts stay
+  out. A year is only read as an archive when no category owns that slug, so a site
+  with a category named `2026` keeps its address. Themes get `$author` and `$archive`
+  in `index.php`, plus `$post->authorUrl()` and `$post->archiveUrl()` — see
+  [THEME.md](THEME.md).
+
 - **Activity log.** A new **Activity** section (administrators only) records what
   happened in the panel: sign-ins and failed attempts, saved and deleted posts and
   pages, category changes, uploaded and deleted files, accounts, themes, plugins,

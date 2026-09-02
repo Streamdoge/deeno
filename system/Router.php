@@ -230,6 +230,12 @@ class Router
             return;
         }
 
+        // 3'. Страницы автора: /author/<логин>/ (+ /page/2/)
+        if ($segments[0] === 'author') {
+            $this->handleAuthor($segments[1] ?? '', $this->pageArg($segments, 2));
+            return;
+        }
+
         // 3a. Живой предпросмотр текущего содержимого редактора (POST формы, без сохранения)
         if ($segments[0] === 'preview' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $this->handleLivePreview();
@@ -257,7 +263,21 @@ class Router
 
         // 6. Пагинация категории: /category/page/2/
         if ($count === 3 && $segments[1] === 'page' && is_numeric($segments[2])) {
+            // Год выигрывает у категории, только если категории с таким именем нет
+            if ($this->isArchiveYear($segments[0])) {
+                $this->handleArchive((int)$segments[0], null, (int)$segments[2]);
+                return;
+            }
             $this->handleCategory($segments[0], (int)$segments[2]);
+            return;
+        }
+
+        // 6a. Архив месяца: /2026/09/ (+ /page/2/). Стоит выше разбора поста,
+        // потому что месяц — две цифры, а slug поста таким не бывает; год при
+        // этом всё равно проверяется на конфликт с категорией
+        if (($count === 2 || ($count === 4 && $segments[2] === 'page' && is_numeric($segments[3])))
+            && $this->isArchiveYear($segments[0]) && preg_match('/^(0[1-9]|1[0-2])$/', $segments[1]) === 1) {
+            $this->handleArchive((int)$segments[0], (int)$segments[1], $count === 4 ? (int)$segments[3] : 1);
             return;
         }
 
@@ -268,6 +288,11 @@ class Router
             $page = $this->cms->page($slug);
             if ($page !== null && $this->isPubliclyVisible($page)) {
                 $this->renderPage($page);
+                return;
+            }
+            // Архив года — только если категории с таким именем нет
+            if ($this->isArchiveYear($slug)) {
+                $this->handleArchive((int)$slug, null, 1);
                 return;
             }
             // Иначе — список категории
@@ -369,6 +394,93 @@ class Router
             compact('posts', 'site', 'category', 'categoryTitle', 'categoryDescription', 'page', 'total', 'perPage')
                 + $this->commonVars(['title' => $categoryTitle, 'description' => $categoryDescription])
         );
+    }
+
+    /**
+     * Номер страницы из хвоста сегментов: […, 'page', '2'] → 2.
+     * $from — с какого сегмента искать пару page/N.
+     */
+    private function pageArg(array $segments, int $from): int
+    {
+        if (($segments[$from] ?? '') === 'page' && is_numeric($segments[$from + 1] ?? '')) {
+            return (int)$segments[$from + 1];
+        }
+        return 1;
+    }
+
+    /**
+     * Похож ли сегмент на год архива. Четыре цифры — ещё не повод: у сайта
+     * может быть категория «2026», и она была тут раньше архивов, поэтому
+     * при совпадении выигрывает категория.
+     */
+    private function isArchiveYear(string $segment): bool
+    {
+        if (preg_match('/^\d{4}$/', $segment) !== 1) {
+            return false;
+        }
+        $year = (int)$segment;
+        if ($year < 1970 || $year > 2999) {
+            return false;
+        }
+        return !(new CategoryManager())->exists($segment);
+    }
+
+    /**
+     * Лента одного автора: /author/<логин>/.
+     * Автор существует, если у него есть видимые посты — иначе 404: список
+     * заведённых логинов посторонним знать незачем.
+     */
+    private function handleAuthor(string $username, int $page): void
+    {
+        $perPage = (int)($this->config['posts_per_page'] ?? 10);
+        $all     = $username !== '' ? $this->cms->posts(0, ['author' => $username]) : [];
+        $total   = count($all);
+
+        if ($total === 0 || $page < 1 || ($page > 1 && ($page - 1) * $perPage >= $total)) {
+            $this->handle404();
+            return;
+        }
+
+        // Имя для заголовка берём из профиля, но самого профиля теме не отдаём:
+        // email и роль на публичной странице не нужны
+        $profile    = (new UserManager())->find($username);
+        $authorName = trim((string)($profile['display_name'] ?? '')) ?: $username;
+
+        $posts = array_slice($all, ($page - 1) * $perPage, $perPage);
+        $site  = $this->siteObject();
+        $author = ['username' => $username, 'name' => $authorName];
+
+        $this->theme->render('index', compact('posts', 'site', 'author', 'page', 'total', 'perPage')
+            + $this->commonVars(['title' => $authorName]));
+    }
+
+    /**
+     * Архив по дате: /2026/ и /2026/09/.
+     * Пустой архив — 404: ссылок на него ниоткуда нет, а пустая страница
+     * с датой выглядит как поломка.
+     */
+    private function handleArchive(int $year, ?int $month, int $page): void
+    {
+        $perPage = (int)($this->config['posts_per_page'] ?? 10);
+        $filters = ['year' => $year] + ($month !== null ? ['month' => $month] : []);
+        $all     = $this->cms->posts(0, $filters);
+        $total   = count($all);
+
+        if ($total === 0 || $page < 1 || ($page > 1 && ($page - 1) * $perPage >= $total)) {
+            $this->handle404();
+            return;
+        }
+
+        $posts = array_slice($all, ($page - 1) * $perPage, $perPage);
+        $site  = $this->siteObject();
+        // Подпись архива формируем здесь: в теме нет ни локали, ни настроек
+        $title   = $month !== null
+            ? Lang::monthName($month, (string)($this->config['language'] ?? 'ru')) . ' ' . $year
+            : (string)$year;
+        $archive = ['year' => $year, 'month' => $month, 'title' => $title];
+
+        $this->theme->render('index', compact('posts', 'site', 'archive', 'page', 'total', 'perPage')
+            + $this->commonVars(['title' => $title]));
     }
 
     private function handleTag(string $tag): void

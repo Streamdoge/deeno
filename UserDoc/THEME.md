@@ -155,6 +155,8 @@ $post->title            // Title
 $post->content()        // HTML from Markdown
 $post->excerpt()        // HTML preview (up to <!--more--> or the excerpt field)
 $post->url()            // The post's full URL
+$post->authorUrl()      // The author's feed: /author/<login>/ ('' if no author)
+$post->archiveUrl()     // The date archive: /2026/09/ ('archiveUrl('year')' → /2026/)
 $post->date('d.m.Y')    // Date in the given format
 $post->dateModified()   // Modification date
 $post->author           // Author
@@ -268,8 +270,20 @@ $categoryTitle       // Human-readable category name (defaults to the slug itsel
 $categoryDescription // Category description, shown under the heading (may be '')
 $tag          // The current tag
 $searchQuery  // The search query (on /search/)
+$author       // ['username' => …, 'name' => …] on an author's feed, /author/<login>/.
+              // 'name' is the display name from the profile, falling back to the login
+$archive      // ['year' => 2026, 'month' => 9|null, 'title' => 'September 2026']
+              // on a date archive, /2026/ and /2026/09/
 $page, $total, $perPage  // Pagination
 ```
+
+**Author feeds and date archives** are built by the engine from what posts already
+carry — the `author` and `date` fields — so a theme gets them for free; it only has
+to render a heading and point the pagination at the right base
+(`/author/<login>/page/2/`, `/2026/09/page/2/`). Both pages 404 when nothing matches:
+an unknown login, a month with no posts, a page past the end. A year is only read as
+an archive when no category has that slug — a site with a category named `2026` keeps
+its old address.
 A category's title/description are edited in the admin ("Categories") and stored through
 `CategoryManager` (`system/CategoryManager.php`) — an optional layer over the post's slug
 field, not present on every category.
@@ -404,9 +418,9 @@ Below that, Safari on iOS auto-zooms the page on focus, and it stays zoomed.
 
 ## Example: index.php with every kind of list
 
-`index.php` is responsible for four situations at once — the CMS decides which one by
+`index.php` is responsible for six situations at once — the CMS decides which one by
 the variables it passes (see "List variables" above). Check them in this order
-(search/tag/category before home):
+(search/tag/author/archive/category before home):
 
 ```php
 <?php declare(strict_types=1);
@@ -417,6 +431,10 @@ $e = fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
   <h1>Results for "<?= $e($searchQuery) ?>"</h1>
 <?php elseif (isset($tag)): ?>
   <h1>Tag: <?= $e($tag) ?></h1>
+<?php elseif (isset($author)): ?>
+  <h1>Posts by <?= $e($author['name']) ?></h1>
+<?php elseif (isset($archive)): ?>
+  <h1><?= $e($archive['title']) ?></h1>
 <?php elseif (isset($category) && $category !== ''): ?>
   <h1><?= $e($categoryTitle ?? $category) ?></h1>
   <?php if (!empty($categoryDescription)): ?>

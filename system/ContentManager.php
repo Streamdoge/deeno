@@ -34,7 +34,7 @@ class ContentManager
     // ----------------------------------------------------------------
 
     /**
-     * Вернуть посты. Фильтры: category, tag, author, status.
+     * Вернуть посты. Фильтры: category, tag, author, status, year, month.
      * По умолчанию только published + sticky.
      */
     public function posts(int $limit = 0, array $filters = []): array
@@ -60,6 +60,16 @@ class ContentManager
         if (isset($filters['author'])) {
             $author = $filters['author'];
             $posts = array_filter($posts, fn(Post $p) => $p->author === $author);
+        }
+        // Архивы по датам. Сравниваем разобранную дату, а не префикс строки:
+        // dateRaw приходит из frontmatter и бывает и «2026-09-02», и с временем
+        if (isset($filters['year'])) {
+            $year = (int)$filters['year'];
+            $posts = array_filter($posts, fn(Post $p) => (int)$p->date('Y') === $year);
+        }
+        if (isset($filters['month'])) {
+            $month = (int)$filters['month'];
+            $posts = array_filter($posts, fn(Post $p) => (int)$p->date('n') === $month);
         }
 
         $posts = array_values($posts);

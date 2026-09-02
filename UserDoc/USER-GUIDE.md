@@ -272,6 +272,24 @@ not shown in the category list — but in the "Posts" section such articles are 
 A post's category is picked in the editor from a dropdown — you can't create a new
 category on the fly from the post field; use the "Categories" section for that.
 
+### Author feeds and date archives
+
+Besides categories and tags, two more kinds of listing exist and need no setup at all —
+they are built from what a post already carries:
+
+- `/author/<login>/` — everything one person published. The heading uses the name from
+  their profile.
+- `/2026/` and `/2026/09/` — a year and a month.
+
+Both paginate like any other feed (`/author/anna/page/2/`, `/2026/09/page/2/`), leave
+drafts out, and return 404 instead of an empty page when a login is unknown or a month
+has nothing in it. If a category of yours is named like a year (a category with the
+slug `2026`), that category keeps the address — the archive doesn't take it over.
+
+The stock themes turn the byline and the date on a post card into links to these pages;
+a custom theme can do the same with `$post->authorUrl()` and `$post->archiveUrl()` (see
+[THEME.md](THEME.md)).
+
 ## Themes
 
 **Themes** — a list of installed themes with previews, one-click activation.

@@ -134,6 +134,32 @@ class Post
     }
 
     /**
+     * URL страницы автора этого поста: /author/<логин>/.
+     * Пустая строка, если автор в файле не указан — теме не на что ссылаться.
+     */
+    public function authorUrl(): string
+    {
+        if ($this->author === '') {
+            return '';
+        }
+        return rtrim($this->siteUrl, '/') . '/author/' . rawurlencode($this->author) . '/';
+    }
+
+    /**
+     * URL архива по дате поста: /2026/ или /2026/09/ (по умолчанию — месяц).
+     * Пустая строка, если дату разобрать не удалось.
+     */
+    public function archiveUrl(string $scope = 'month'): string
+    {
+        $year = $this->date('Y');
+        if ($year === '') {
+            return '';
+        }
+        $base = rtrim($this->siteUrl, '/') . '/' . $year . '/';
+        return $scope === 'year' ? $base : $base . $this->date('m') . '/';
+    }
+
+    /**
      * URL обложки для <img> на странице — с меткой ?v=<mtime> для сброса
      * кэша браузера. Картинки в /media/ отдаются с 30-дневным кэшем; без метки
      * заменённая обложка (тот же файл, новое содержимое) у прежних посетителей

@@ -8,7 +8,7 @@
 $currentPage = $page ?? 1;
 $categoryManager = new CategoryManager();
 
-$isHome = !isset($searchQuery) && !isset($tag)
+$isHome = !isset($searchQuery) && !isset($tag) && !isset($author) && !isset($archive)
     && (!isset($category) || $category === '') && $currentPage === 1;
 
 // Строка таймлайна: дата · заголовок · время чтения · рубрика.
@@ -106,6 +106,16 @@ $timeline = function (array $list) use ($row): void {
       <p class="list-head__eyebrow"><?= $e($tr('Тег')) ?></p>
       <h1>#<?= $e($tag) ?></h1>
     </header>
+  <?php elseif (isset($author)): ?>
+    <header class="list-head">
+      <p class="list-head__eyebrow"><?= $e($tr('Автор')) ?></p>
+      <h1><?= $e($author['name']) ?></h1>
+    </header>
+  <?php elseif (isset($archive)): ?>
+    <header class="list-head">
+      <p class="list-head__eyebrow"><?= $e($tr('Архив')) ?></p>
+      <h1><?= $e($archive['title']) ?></h1>
+    </header>
   <?php elseif (isset($category) && $category !== ''): ?>
     <header class="list-head">
       <p class="list-head__eyebrow"><?= $e($tr('Рубрика')) ?></p>
@@ -124,7 +134,14 @@ $timeline = function (array $list) use ($row): void {
     <?php if (isset($total, $perPage) && $total > $perPage): ?>
       <?php
         $totalPages = (int)ceil($total / $perPage);
-        $base = $site->url . '/' . (isset($category) && $category !== '' ? $category . '/' : '');
+        $base = $site->url . '/';
+        if (isset($author)) {
+            $base .= 'author/' . rawurlencode($author['username']) . '/';
+        } elseif (isset($archive)) {
+            $base .= $archive['year'] . '/' . ($archive['month'] !== null ? sprintf('%02d', $archive['month']) . '/' : '');
+        } elseif (isset($category) && $category !== '') {
+            $base .= $category . '/';
+        }
         $pageUrl = fn(int $n): string => $n <= 1 ? $base : $base . 'page/' . $n . '/';
       ?>
       <nav class="pagination" aria-label="Pages">
