@@ -3,6 +3,22 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Activity log.** A new **Activity** section (administrators only) records what
+  happened in the panel: sign-ins and failed attempts, saved and deleted posts and
+  pages, category changes, uploaded and deleted files, accounts, themes, plugins,
+  settings and backups. Every line carries the time, the login, the action, what it
+  touched and the address the request came from; filters narrow the list by kind of
+  action, by user or by a search over the target. Entries go to
+  `/system/logs/activity.log` (one JSON line each) and roll over into
+  `activity.log.1` past 1 MB, so the history survives the rollover. Because the log
+  keeps logins and addresses, only an administrator can read it, it is closed in
+  demo mode, and **Settings → System → "Activity log"** turns the recording off
+  entirely. Clearing the log leaves the clearing itself as the first new line.
+
 ## [1.2.0] — 2026-09-02
 
 ### Added

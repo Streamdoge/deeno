@@ -76,6 +76,7 @@ if ($action === 'settings') {
             'maintenance_mode'    => !empty($_POST['maintenance_mode']),
             'maintenance_message' => trim((string)($_POST['maintenance_message'] ?? '')),
             'cache_enabled'       => !empty($_POST['cache_enabled']),
+            'activity_log'        => !empty($_POST['activity_log']),
             'debug'               => !empty($_POST['debug']),
             'sitemap_enabled'     => !empty($_POST['sitemap_enabled']),
             'logo'                => trim((string)($_POST['logo'] ?? '')),
@@ -101,6 +102,7 @@ if ($action === 'settings') {
             if (!DataFile::writeMigrating(ROOT_DIR . '/config', $merged)) {
                 $settingsErr = t('Не удалось записать config.json (права на запись?).');
             } else {
+                activityLog('settings.saved');
                 adminRedirect($adminBase . 'settings/?saved=1');
             }
         }

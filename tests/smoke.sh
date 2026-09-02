@@ -508,10 +508,27 @@ check "author: пользователи закрыты → 403"   403 -b "$JAR2"
 check "author: плагины закрыты → 403"        403 -b "$JAR2" "$BASE/admin/plugins/"
 check "author: темы закрыты → 403"           403 -b "$JAR2" "$BASE/admin/themes/"
 check "author: бэкапы закрыты → 403"         403 -b "$JAR2" "$BASE/admin/backups/"
+check "author: журнал закрыт → 403"          403 -b "$JAR2" "$BASE/admin/activity/"
 check "author: расстановка закрыта → 403"    403 -b "$JAR2" -X POST "$BASE/admin/reorder/" \
     --data-urlencode "csrf=$CSRF_A" --data-urlencode 'data={"sections":[]}'
 # Личные настройки панели открыты всем ролям — это не дыра, а осознанное решение
 check "author: настройки панели доступны → 200"  200 -b "$JAR2" "$BASE/admin/settings/"
+
+echo "Журнал действий:"
+check "журнал: админ → 200"   200 -b "$JAR" "$BASE/admin/activity/"
+# Вход админа выше по файлу обязан был оставить след
+if grep -q '"event":"auth.login"' "$TMP/system/logs/activity.log" 2>/dev/null; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m журнал: вход админа записан\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ журнал: входа админа нет в activity.log\033[0m\n'
+fi
+# Правка контента тоже попадает в журнал (сохранения постов были выше)
+if grep -q '"event":"post.saved"' "$TMP/system/logs/activity.log" 2>/dev/null; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m журнал: сохранение поста записано\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ журнал: сохранения поста нет в activity.log\033[0m\n'
+fi
+check "журнал: очистка без CSRF → 403"  403 -b "$JAR" -X POST "$BASE/admin/activity/clear/"
 
 echo "Плагины v2 (настройки и маршруты):"
 # Тестовый плагин: объявляет настройки в plugin.json и свой маршрут в plugin.php.

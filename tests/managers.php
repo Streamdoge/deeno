@@ -1105,6 +1105,72 @@ if ($hookRevs !== []) {
 }
 
 // ────────────────────────────────────────────────────────────
+section('ActivityLog — журнал действий');
+
+$logFile = $TMP . '/system/logs/activity.log';
+@unlink($logFile);
+
+$log = new ActivityLog([], ['username' => 'admin', 'role' => 'admin'], '203.0.113.7');
+$log->record('post.saved', '2026-09-02-hello.md', ['status' => 'published', 'empty' => '']);
+$log->record('media.uploaded', '/media/2026/09/pic.jpg');
+$log->record('auth.login');
+
+ok(is_file($logFile), 'журнал создан в system/logs/');
+$lines = file($logFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+eq(3, count($lines), 'три события — три строки');
+
+$first = json_decode($lines[0], true);
+eq('post.saved', $first['event'] ?? null, 'событие записано');
+eq('admin', $first['user'] ?? null, 'автор записан');
+eq('203.0.113.7', $first['ip'] ?? null, 'адрес записан');
+eq('published', $first['meta']['status'] ?? null, 'мелочи записаны');
+ok(!array_key_exists('empty', $first['meta'] ?? []), 'пустые мелочи отброшены');
+
+$page = $log->page(0, 50);
+eq(3, $page['total'], 'page(): всего три записи');
+eq('auth.login', $page['rows'][0]['event'] ?? null, 'новые записи идут первыми');
+
+eq(1, $log->page(0, 50, ['group' => 'media'])['total'], 'фильтр по группе');
+eq(0, $log->page(0, 50, ['group' => 'post'])['total'] - 1, 'фильтр по группе: пост один');
+eq(3, $log->page(0, 50, ['user' => 'admin'])['total'], 'фильтр по пользователю');
+eq(0, $log->page(0, 50, ['user' => 'petya'])['total'], 'чужой пользователь — пусто');
+eq(1, $log->page(0, 50, ['q' => 'PIC.JPG'])['total'], 'поиск по объекту без учёта регистра');
+eq(2, count($log->page(0, 2)['rows']), 'страница ограничена лимитом');
+eq(1, count($log->page(2, 2)['rows']), 'вторая страница — остаток');
+eq(['admin'], $log->actors(), 'список авторов для фильтра');
+
+// Битая строка (обрыв записи на диске) не должна ронять чтение
+file_put_contents($logFile, "{ не json\n", FILE_APPEND);
+eq(3, $log->page(0, 50)['total'], 'битая строка пропущена');
+
+// Выключенный журнал не пишет
+$off = new ActivityLog(['activity_log' => false], ['username' => 'admin'], '');
+$off->record('settings.saved');
+eq(false, $off->isEnabled(), 'выключенный журнал знает об этом');
+eq(3, $log->page(0, 50)['total'], 'выключенный журнал не пишет');
+
+// Ключа нет (установка до 1.2) → журнал включён
+eq(true, (new ActivityLog([], [], ''))->isEnabled(), 'без ключа в конфиге журнал включён');
+
+// Ротация: журнал больше 1 МБ уезжает в .1, история остаётся читаемой
+file_put_contents($logFile, str_repeat('x', 1048577));
+$log->record('backup.created', 'backup.zip');
+ok(is_file($logFile . '.1'), 'при переполнении журнал уехал в .1');
+eq('backup.created', ($log->page(0, 1)['rows'][0]['event'] ?? null), 'после ротации пишем в новый файл');
+
+$log->clear();
+eq(0, $log->page(0, 50)['total'], 'очистка убирает и журнал, и архив ротации');
+ok(!is_file($logFile . '.1'), 'архив ротации удалён');
+
+// Подписи: у каждой группы есть события, у каждого события — подпись
+$groups = ActivityLog::groups();
+$labels = ActivityLog::eventLabels();
+$orphan = [];
+foreach (array_keys($labels) as $event) {
+    if (!isset($groups[explode('.', $event)[0]])) $orphan[] = $event;
+}
+eq([], $orphan, 'у каждого события есть группа в фильтре');
+
 echo "\n";
 if ($GLOBALS['__f'] === 0) {
     echo "\033[32mManagers: все {$GLOBALS['__t']} проверок прошли ✓\033[0m\n";

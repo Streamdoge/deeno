@@ -49,6 +49,12 @@ if ($action === 'profile') {
                     if ($p1 !== '') {
                         $_SESSION['login_time'] = time();
                     }
+                    // Свой профиль — то же событие, что и правка из «Пользователей»,
+                    // с пометкой, что человек редактировал себя
+                    activityLog('user.saved', (string)$me['username'], [
+                        'self'     => '1',
+                        'password' => $p1 !== '' ? '1' : '',
+                    ]);
                     adminRedirect($adminBase . 'profile/?saved=1');
                 }
                 $profileErr = t('Не удалось записать файл пользователя (права на /users/?).');

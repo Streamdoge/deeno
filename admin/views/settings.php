@@ -200,6 +200,13 @@ $canEditSite = !empty($isSiteAdmin);
           <input type="checkbox" name="debug" value="1" <?= !empty($config['debug']) ? 'checked' : '' ?>>
           <span><?= e(t('Debug (вывод ошибок — только для разработки!)')) ?></span>
         </label>
+        <?php /* Ключа нет у установок до 1.2 — там журнал уже пишется, поэтому
+                 отсутствие ключа означает «включено», как и в ActivityLog */ ?>
+        <label class="field field--check">
+          <input type="checkbox" name="activity_log" value="1" <?= !array_key_exists('activity_log', $config) || !empty($config['activity_log']) ? 'checked' : '' ?>>
+          <span><?= e(t('Журнал действий в панели')) ?></span>
+        </label>
+        <p class="field__hint" style="margin:-8px 0 0"><?= e(t('Кто входил и что менял. Хранит логины и адреса, доступен только администратору.')) ?></p>
         <label class="field">
           <span class="field__label"><?= e(t('Макс. сторона фото при загрузке (px)')) ?></span>
           <input type="number" name="media_max_width" min="320" max="10000" value="<?= $c('media_max_width', '2560') ?>">

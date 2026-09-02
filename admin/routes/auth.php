@@ -78,6 +78,10 @@ if ($action === 'reset' && $user === null) {
             } else {
                 $target = UserManager::withNewPassword((array)$users->find($rUser), $p1);
                 $users->save($target);
+                // Журнал ведём от имени владельца аккаунта: вошедшего тут нет,
+                // а событие важное — смена пароля по ссылке из письма
+                (new ActivityLog($config, $target, $security->clientIp()))
+                    ->record('auth.password_reset', $rUser);
                 adminRedirect($adminBase . '?reset_done=1');
             }
         }
@@ -119,8 +123,12 @@ if ($user === null && $action !== 'logout') {
                 $security->loginUser($found);
                 $security->clearFailures($ip, (string)$found['username']);
                 $users->touchLastLogin((string)$found['username']);
+                // Журнал заводим здесь со своим актором: общий инстанс создан
+                // до входа и о вошедшем ещё не знает
+                (new ActivityLog($config, $found, $ip))->record('auth.login');
                 adminRedirect($adminBase);
             }
+            activityLog('auth.failed', $username);
             $blocked = $security->registerFailure($ip, $username);
             $error   = t('Неверное имя пользователя или пароль.');
         }
@@ -150,6 +158,9 @@ if ($user === null && $action !== 'logout') {
 
 if ($action === 'logout') {
     if ($isPost && $security->verifyCsrf($_POST['csrf'] ?? null)) {
+        if ($user !== null) {
+            (new ActivityLog($config, $user, $security->clientIp()))->record('auth.logout');
+        }
         $security->logout();
     }
     // На /admin/ гостя встретит форма входа (без зависимости от ЧПУ)

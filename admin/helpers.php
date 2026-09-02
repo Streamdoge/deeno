@@ -194,3 +194,20 @@ function requireOwnPost(string $file, ?array $user, string $type, ContentManager
         adminErrorPage(403, t('Доступ запрещён'), t('У вас нет прав для этого действия.'));
     }
 }
+
+/**
+ * Запись в журнал действий. Инстанс лежит в $GLOBALS, как ffcAdminBase:
+ * при ЧПУ admin/index.php подключается внутри метода Router, и обычный
+ * global до роутов не дотягивается.
+ *
+ * @param string $event  идентификатор события (см. ActivityLog::eventLabels())
+ * @param string $target что затронуто — файл, логин, имя темы
+ * @param array  $meta   мелочи для строки журнала (статус, старое имя)
+ */
+function activityLog(string $event, string $target = '', array $meta = []): void
+{
+    $log = $GLOBALS['ffcActivity'] ?? null;
+    if ($log instanceof ActivityLog) {
+        $log->record($event, $target, $meta);
+    }
+}

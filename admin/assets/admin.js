@@ -1024,6 +1024,14 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
     modal.addEventListener('click', function (e) { if (e.target === modal) modal.hidden = true; });
   });
 
+  // ---------- Модалка очистки журнала ----------
+  var aModal = document.getElementById('activity-clear-modal');
+  var aBtn   = document.getElementById('activity-clear-btn');
+  if (aModal && aBtn) {
+    aBtn.addEventListener('click', function () { aModal.hidden = false; });
+    aModal.addEventListener('click', function (e) { if (e.target === aModal) aModal.hidden = true; });
+  }
+
   // ---------- Модалка удаления бэкапа ----------
   var bModal = document.getElementById('backup-delete-modal');
   if (bModal) {

@@ -54,6 +54,10 @@ $uiTheme = ($adminTheme ?? 'light') === 'dark' ? 'dark' : 'light';
         <a href="<?= e($adminBase) ?>themes/" class="<?= $action === 'themes' ? 'active' : '' ?>"><?= icon('layers') ?><?= e(t('Темы')) ?></a>
         <a href="<?= e($adminBase) ?>plugins/" class="<?= $action === 'plugins' ? 'active' : '' ?>"><?= icon('plug') ?><?= e(t('Плагины')) ?></a>
         <a href="<?= e($adminBase) ?>backups/" class="<?= $action === 'backups' ? 'active' : '' ?>"><?= icon('archive') ?><?= e(t('Бэкапы')) ?></a>
+        <?php /* Журнал — только у админа и не в песочнице: в нём видны логины и адреса */ ?>
+        <?php if (empty($demoMode)): ?>
+          <a href="<?= e($adminBase) ?>activity/" class="<?= $action === 'activity' ? 'active' : '' ?>"><?= icon('history') ?><?= e(t('Журнал')) ?></a>
+        <?php endif; ?>
       <?php endif; ?>
       <?php /* Настройки видны всем: не-админ найдёт там тему и язык панели */ ?>
       <a href="<?= e($adminBase) ?>settings/" class="<?= $action === 'settings' ? 'active' : '' ?>"><?= icon('sliders') ?><?= e(t('Настройки')) ?></a>

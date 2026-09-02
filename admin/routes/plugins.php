@@ -33,6 +33,7 @@ if ($action === 'plugins') {
                 : array_merge($enabled, [$name]);
             $config['plugins'] = $enabled;
             DataFile::writeMigrating(ROOT_DIR . '/config', $config);
+            activityLog(in_array($name, $enabled, true) ? 'plugin.enabled' : 'plugin.disabled', $name);
         }
         adminRedirect($adminBase . 'plugins/?saved=1');
     }
@@ -43,6 +44,9 @@ if ($action === 'plugins') {
             csrfFail();
         }
         $result = $pluginInstaller->install($_FILES['plugin_zip'] ?? []);
+        if (!isset($result['error'])) {
+            activityLog('plugin.installed', (string)($result['name'] ?? ''));
+        }
         adminRedirect($adminBase . 'plugins/?' . (isset($result['error'])
             ? 'error=' . urlencode(t($result['error']))
             : 'installed=1'));
@@ -61,6 +65,9 @@ if ($action === 'plugins') {
         } elseif (!PluginManager::saveSettings($name, $_POST)) {
             $err = t('Не удалось сохранить настройки плагина (права на /system/?).');
         }
+        if ($err === '') {
+            activityLog('plugin.settings', $name);
+        }
         adminRedirect($adminBase . 'plugins/?' . ($err !== '' ? 'error=' . urlencode($err) : 'saved=1'));
     }
 
@@ -78,6 +85,7 @@ if ($action === 'plugins') {
         }
         // Сохранённые настройки удалённого плагина больше не нужны
         PluginManager::forget($name);
+        activityLog('plugin.deleted', $name);
         adminRedirect($adminBase . 'plugins/?deleted=1');
     }
 

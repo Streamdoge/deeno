@@ -34,6 +34,7 @@ if ($action === 'themes') {
         if (in_array($name, $themes, true)) {
             $config['theme'] = $name;
             DataFile::writeMigrating(ROOT_DIR . '/config', $config);
+            activityLog('theme.activated', $name);
             adminRedirect($adminBase . 'themes/?activated=1');
         }
         adminRedirect($adminBase . 'themes/');
@@ -44,6 +45,9 @@ if ($action === 'themes') {
             csrfFail();
         }
         $result = $installer->install($_FILES['theme_zip'] ?? []);
+        if (!isset($result['error'])) {
+            activityLog('theme.installed', (string)($result['name'] ?? ''));
+        }
         adminRedirect($adminBase . 'themes/?' . (isset($result['error'])
             ? 'error=' . urlencode(t($result['error']))
             : 'installed=1'));
@@ -57,6 +61,7 @@ if ($action === 'themes') {
         // Нельзя удалить активную тему и default (база наследования)
         if ($name !== ($config['theme'] ?? '') && $name !== ThemeManager::FALLBACK_THEME) {
             $installer->delete($name);
+            activityLog('theme.deleted', $name);
         }
         adminRedirect($adminBase . 'themes/?deleted=1');
     }

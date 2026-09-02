@@ -29,6 +29,8 @@ if ($action === 'media') {
         if (isset($result['error'])) {
             http_response_code(422);
             $result['error'] = t($result['error']);
+        } else {
+            activityLog('media.uploaded', (string)($result['url'] ?? ''));
         }
         exit(json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
@@ -42,6 +44,9 @@ if ($action === 'media') {
         }
         requireRole(['admin', 'editor'], $user);
         $ok = $media->delete((string)($_POST['url'] ?? ''));
+        if ($ok) {
+            activityLog('media.deleted', (string)($_POST['url'] ?? ''));
+        }
         adminRedirect($adminBase . 'media/?' . ($ok ? 'deleted=1' : 'error=1'));
     }
 

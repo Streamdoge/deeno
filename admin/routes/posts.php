@@ -75,6 +75,10 @@ if ($action === 'posts' || $action === 'pages') {
                 : $action . '/new/?';
             adminRedirect($adminBase . $back . 'msg=' . urlencode($result['error']));
         }
+        activityLog($type . '.saved', (string)$result['filename'], [
+            'status' => (string)($_POST['status'] ?? ''),
+            'title'  => (string)($_POST['title'] ?? ''),
+        ]);
         adminRedirect($adminBase . $action . '/edit/?file=' . urlencode($result['filename']) . '&saved=1');
     }
 
@@ -93,6 +97,7 @@ if ($action === 'posts' || $action === 'pages') {
             // Материала нет — его история версий тоже больше не нужна
             $controller->revisions()->forget($type, $file);
             Hooks::run('post.deleted', ['file' => $file, 'type' => $type]);
+            activityLog($type . '.deleted', $file);
         }
         adminRedirect($adminBase . $action . '/?' . ($ok ? 'deleted=1' : 'error=1'));
     }
@@ -122,6 +127,7 @@ if ($action === 'posts' || $action === 'pages') {
         $ok = $cms->updatePostMeta($file, ['status' => $newStatus]);
         if ($ok) {
             Hooks::run('post.saved', ['file' => $file, 'meta' => ['status' => $newStatus], 'new' => false, 'type' => 'post']);
+            activityLog($toArchive ? 'post.archived' : 'post.unarchived', $file, ['title' => $post->title]);
         }
         adminRedirect($adminBase . 'posts/?' . ($ok ? ($toArchive ? 'archived=1' : 'unarchived=1') : 'error=1'));
     }
@@ -171,6 +177,7 @@ if ($action === 'posts' || $action === 'pages') {
             adminRedirect($adminBase . $action . '/edit/?file=' . urlencode($file)
                 . '&msg=' . urlencode($result['error']));
         }
+        activityLog($type . '.restored', (string)$result['filename'], ['rev' => (string)($_POST['rev'] ?? '')]);
         adminRedirect($adminBase . $action . '/edit/?file=' . urlencode($result['filename']) . '&restored=1');
     }
 

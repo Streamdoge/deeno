@@ -69,6 +69,10 @@ $users = new UserManager();
 $cache = new CacheManager($config);
 $cms   = new ContentManager($config, $cache);
 
+// Журнал действий. Актора подставляем ниже, когда известен вошедший: до входа
+// писать некого, кроме неудачных попыток — их пишет routes/auth.php сам.
+$GLOBALS['ffcActivity'] = new ActivityLog($config, [], $security->clientIp());
+
 
 $currentUser = $security->currentUser();
 $adminLang   = (string)($_SESSION['admin_lang'] ?? '');
@@ -130,6 +134,9 @@ require __DIR__ . '/routes/auth.php';
 if ($user === null) {
     adminRedirect($adminBase);
 }
+
+// Теперь известно, кто действует — записи журнала получат автора
+$GLOBALS['ffcActivity'] = new ActivityLog($config, $user, $security->clientIp());
 
 // Миграции данных после обновления кода. Выполняются молча при первом входе;
 // в конфиг пишется current_build, поэтому дальше проверка стоит один
@@ -278,6 +285,7 @@ $routes = [
     'backups'    => 'backups',
     'settings'   => 'settings',
     'media'      => 'media',
+    'activity'   => 'activity',
 ];
 if (isset($routes[$action])) {
     require __DIR__ . '/routes/' . $routes[$action] . '.php';

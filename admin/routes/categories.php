@@ -31,6 +31,9 @@ if ($action === 'categories') {
         $position    = (int)($_POST['position'] ?? 0);
         $icon        = trim((string)($_POST['icon'] ?? ''));
         $result      = $catController->create($title, $slug, $description, $position, $icon);
+        if (!isset($result['error'])) {
+            activityLog('category.saved', $slug !== '' ? $slug : $title, ['new' => '1']);
+        }
         adminRedirect($adminBase . 'categories/?' . (isset($result['error']) ? 'error=1' : 'saved=1'));
     }
 
@@ -46,6 +49,11 @@ if ($action === 'categories') {
         $position    = (int)($_POST['position'] ?? 0);
         $icon        = trim((string)($_POST['icon'] ?? ''));
         $result      = $catController->save($from, $title, $slug, $description, $position, $icon);
+        if (!isset($result['error'])) {
+            // Смена ссылки — это переименование категории и 301 на сайте,
+            // поэтому в журнале видно оба слага
+            activityLog('category.saved', $from, ['slug' => $slug !== $from ? $slug : '']);
+        }
         adminRedirect($adminBase . 'categories/?' . (isset($result['error']) ? 'error=1' : 'saved=1'));
     }
 
@@ -58,6 +66,7 @@ if ($action === 'categories') {
         // Виртуальная категория постов без рубрики (Post::DEFAULT_CATEGORY) — удалять нечего
         if ($from !== '' && $from !== Post::DEFAULT_CATEGORY) {
             $catController->delete($from);
+            activityLog('category.deleted', $from);
         }
         adminRedirect($adminBase . 'categories/?deleted=1');
     }

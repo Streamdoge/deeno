@@ -61,6 +61,13 @@ if ($action === 'users') {
             }
             if (!$users->save($record)) {
                 $err = t('Не удалось записать файл пользователя (права на /users/?).');
+            } else {
+                activityLog('user.saved', $username, [
+                    'role' => $role,
+                    'new'  => $isNewUser ? '1' : '',
+                    // Смена пароля рвёт чужие сессии — это стоит видеть отдельно
+                    'password' => $password !== '' ? '1' : '',
+                ]);
             }
         }
 
@@ -82,6 +89,7 @@ if ($action === 'users') {
             $err = t('Нельзя удалить последнего администратора.');
         } elseif ($target !== null) {
             $users->delete($name);
+            activityLog('user.deleted', $name, ['role' => (string)($target['role'] ?? '')]);
         }
         adminRedirect($adminBase . 'users/?' . ($err !== '' ? 'error=' . urlencode($err) : 'deleted=1'));
     }

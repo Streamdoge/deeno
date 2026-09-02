@@ -25,6 +25,9 @@ if ($action === 'backups') {
             csrfFail();
         }
         $result = $backups->create();
+        if (!isset($result['error'])) {
+            activityLog('backup.created', (string)($result['file'] ?? ''));
+        }
         adminRedirect($adminBase . 'backups/?' . (isset($result['error'])
             ? 'backup_err=' . urlencode(t($result['error']))
             : 'backup_ok=1'));
@@ -48,6 +51,7 @@ if ($action === 'backups') {
             csrfFail();
         }
         $backups->delete((string)($_POST['file'] ?? ''));
+        activityLog('backup.deleted', (string)($_POST['file'] ?? ''));
         adminRedirect($adminBase . 'backups/?backup_deleted=1');
     }
 

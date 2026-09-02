@@ -17,6 +17,7 @@ for building themes/plugins, see [THEME.md](THEME.md) and [PLUGINS.md](PLUGINS.m
 - [Documentation / wiki (the deeno-docs theme)](#documentation--wiki-the-deeno-docs-theme)
 - [Plugins](#plugins)
 - [Backups](#backups)
+- [Activity log](#activity-log)
 - [Settings](#settings)
 - [Users and roles](#users-and-roles)
 
@@ -36,6 +37,7 @@ is for and who can see it.
 | **Themes** | Site appearance: activation, install from ZIP | admin |
 | **Plugins** | Extensions (on/off toggles), install from ZIP | admin |
 | **Backups** | Content backups as ZIP | admin |
+| **Activity** | Log of what happened in the panel: sign-ins, edits, deletions, installs | admin |
 | **Settings** | Site, theme, date format, home page, socials, RSS/Sitemap, cache, photo optimization | admin |
 | **Profile** *(in the sidebar footer)* | Your name, email, password | everyone |
 
@@ -399,6 +401,30 @@ recorded in `config.php` and applies any pending migrations on its own (a toast
 tells you when it did). That's how, for example, the 1.0 → 1.1 update keeps your
 RSS feed and social links working after they moved into plugins.
 
+## Activity log
+
+**Activity** (admin only) shows who did what in the panel and when: sign-ins and
+failed sign-in attempts, saved and deleted posts and pages, category changes,
+uploaded and deleted files, user accounts, themes and plugins, saved settings,
+backups. Each line carries the time, the login, the action, what it touched and
+the address the request came from.
+
+Three filters sit above the table: by kind of action, by user and a search over
+the target (a file name, a login, a theme name). Entries are shown newest first,
+50 to a page.
+
+The log lives in `/system/logs/activity.log`, one JSON line per entry. When it
+passes 1 MB it rolls over into `activity.log.1` — the panel reads both, so the
+history stays whole across a rollover, and only the older half is dropped when it
+rolls over again. **Clear the log** wipes both files; the clearing itself is
+written as the first line of the new log, so the section can't be quietly
+emptied.
+
+The log keeps logins and IP addresses, so only an administrator can open it, and
+it is off-limits in demo mode. If you don't want it kept at all, turn off
+**Settings → System → "Activity log"** — deeno stops recording, and the section
+says so.
+
 ## Settings
 
 The **Settings** section is open to every role, but they see different things: the
@@ -488,6 +514,7 @@ to change their name, email, password.
 | Users | ✓ | — | — |
 | Settings | ✓ | — | — |
 | Backups | ✓ | — | — |
+| Activity log | ✓ | — | — |
 
 An author additionally can't insert arbitrary HTML into post text — the content is
 rendered in safe mode (XSS protection for non-administrators).
