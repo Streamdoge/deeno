@@ -1024,57 +1024,95 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
     modal.addEventListener('click', function (e) { if (e.target === modal) modal.hidden = true; });
   });
 
-  // ---------- Модалка «См. также» ----------
-  // Поле остаётся обычным текстовым (слаги через запятую) — модалка только
-  // расставляет галочки и собирает их обратно в строку.
+  // ---------- Окно «См. также» ----------
+  // Ведёт себя как джамп-бар: поиск, стрелки, Enter, Esc. Клик по строке
+  // добавляет слаг в поле (повторный — убирает) и закрывает окно: так же,
+  // как поиск, который «выбирает одну вещь и уходит».
   var relModal = document.getElementById('related-modal');
   var relField = document.getElementById('post-related');
   if (relModal && relField) {
     var relBtn    = document.getElementById('related-pick-btn');
-    var relApply  = document.getElementById('related-apply');
     var relSearch = document.getElementById('related-search');
-    var relItems  = relModal.querySelectorAll('.related-pick__item');
+    var relItems  = Array.prototype.slice.call(relModal.querySelectorAll('.jump__item'));
+    var relActive = 0;
 
-    var relCurrent = function () {
+    var relChosen = function () {
       return relField.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
     };
+    var relVisible = function () {
+      return relItems.filter(function (item) { return !item.hidden; });
+    };
+    var relMark = function () {
+      var chosen = relChosen();
+      relItems.forEach(function (item) {
+        var meta = item.querySelector('.jump__meta');
+        var on   = chosen.indexOf(item.dataset.slug) !== -1;
+        item.dataset.on = on ? '1' : '';
+        if (meta) meta.textContent = on ? dnT('добавлен') : (item.dataset.category || meta.textContent);
+      });
+    };
+    var relHighlight = function () {
+      var vis = relVisible();
+      if (relActive >= vis.length) relActive = vis.length - 1;
+      if (relActive < 0) relActive = 0;
+      relItems.forEach(function (item) { item.classList.remove('active'); item.setAttribute('aria-selected', 'false'); });
+      if (vis[relActive]) {
+        vis[relActive].classList.add('active');
+        vis[relActive].setAttribute('aria-selected', 'true');
+        vis[relActive].scrollIntoView({ block: 'nearest' });
+      }
+    };
+    var relFilter = function () {
+      var q = (relSearch ? relSearch.value : '').trim().toLowerCase();
+      relItems.forEach(function (item) {
+        item.hidden = q !== '' && (item.dataset.search || '').indexOf(q) === -1;
+      });
+      relActive = 0;
+      relHighlight();
+    };
+    var relClose = function () { relModal.hidden = true; };
+    var relToggle = function (item) {
+      if (!item) return;
+      var slug   = item.dataset.slug;
+      var chosen = relChosen();
+      var at     = chosen.indexOf(slug);
+      if (at === -1) chosen.push(slug); else chosen.splice(at, 1);
+      relField.value = chosen.join(', ');
+      relClose();
+    };
+
+    // Подпись рубрики держим отдельно: строка «добавлен» её временно заменяет
+    relItems.forEach(function (item) {
+      var meta = item.querySelector('.jump__meta');
+      item.dataset.category = meta ? meta.textContent : '';
+      item.addEventListener('click', function () { relToggle(item); });
+      // Наведение переносит выделение на строку — как в джамп-баре,
+      // иначе клавиатура и мышь спорят за подсветку
+      item.addEventListener('mousemove', function () {
+        var at = relVisible().indexOf(item);
+        if (at !== -1 && at !== relActive) { relActive = at; relHighlight(); }
+      });
+    });
 
     if (relBtn) {
       relBtn.addEventListener('click', function () {
-        var chosen = relCurrent();
-        relItems.forEach(function (item) {
-          var box = item.querySelector('input');
-          box.checked = chosen.indexOf(box.value) !== -1;
-        });
         relModal.hidden = false;
-        if (relSearch) { relSearch.value = ''; relSearch.dispatchEvent(new Event('input')); }
+        if (relSearch) { relSearch.value = ''; relSearch.focus(); }
+        relMark();
+        relFilter();
       });
     }
     if (relSearch) {
-      relSearch.addEventListener('input', function () {
-        var q = relSearch.value.trim().toLowerCase();
-        relItems.forEach(function (item) {
-          item.hidden = q !== '' && (item.dataset.title || '').indexOf(q) === -1;
-        });
+      relSearch.addEventListener('input', relFilter);
+      relSearch.addEventListener('keydown', function (e) {
+        var vis = relVisible();
+        if (e.key === 'ArrowDown') { e.preventDefault(); relActive = Math.min(relActive + 1, vis.length - 1); relHighlight(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); relActive = Math.max(relActive - 1, 0); relHighlight(); }
+        else if (e.key === 'Enter') { e.preventDefault(); relToggle(vis[relActive]); }
+        else if (e.key === 'Escape') { e.preventDefault(); relClose(); }
       });
     }
-    if (relApply) {
-      relApply.addEventListener('click', function () {
-        // Порядок сохраняем прежний: то, что уже было в поле, остаётся впереди —
-        // автор мог расставить ссылки осознанно
-        var chosen = relCurrent();
-        var picked = [];
-        relItems.forEach(function (item) {
-          var box = item.querySelector('input');
-          if (box.checked) picked.push(box.value);
-        });
-        var kept = chosen.filter(function (slug) { return picked.indexOf(slug) !== -1; });
-        picked.forEach(function (slug) { if (kept.indexOf(slug) === -1) kept.push(slug); });
-        relField.value = kept.join(', ');
-        relModal.hidden = true;
-      });
-    }
-    relModal.addEventListener('click', function (e) { if (e.target === relModal) relModal.hidden = true; });
+    relModal.addEventListener('click', function (e) { if (e.target === relModal) relClose(); });
   }
 
   // ---------- Модалка очистки журнала ----------

@@ -477,7 +477,9 @@
   "Запомнить меня": "Remember me",
   "по сохранённому входу": "from a saved sign-in",
   "См. также": "See also",
-  "Выбрать материалы": "Pick posts",
+  "Найти и добавить пост": "Find and add a post",
+  "Найти пост для блока «Читайте также»…": "Find a post for the \"Read also\" block…",
+  "добавлен": "added",
   "Ссылки на другие посты в блоке «Читайте также». Пусто — тема подберёт похожие по тегам.": "Links shown in the theme's \"Read also\" block. Leave empty and the theme picks similar posts by tags.",
   "Других опубликованных постов пока нет.": "There are no other published posts yet.",
   "Готово": "Done"

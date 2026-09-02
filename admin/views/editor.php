@@ -200,7 +200,7 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
             <input type="text" name="related" id="post-related"
                    value="<?= e(implode(', ', (array)($meta['related'] ?? []))) ?>" placeholder="slug-1, slug-2">
             <button type="button" class="btn btn--icon btn--secondary js-pick-related" id="related-pick-btn"
-                    title="<?= e(t('Выбрать материалы')) ?>" aria-label="<?= e(t('Выбрать материалы')) ?>"><?= icon('link') ?></button>
+                    title="<?= e(t('Найти и добавить пост')) ?>" aria-label="<?= e(t('Найти и добавить пост')) ?>"><?= icon('link') ?></button>
           </div>
           <span class="field__hint"><?= e(t('Ссылки на другие посты в блоке «Читайте также». Пусто — тема подберёт похожие по тегам.')) ?></span>
         </div>

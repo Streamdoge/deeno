@@ -1,36 +1,30 @@
 <?php declare(strict_types=1); defined('FFC_ADMIN') or exit; ?>
-<?php /* Выбор материалов для блока «См. также». Требует $relatedOptions —
-        список ['slug' => …, 'title' => …, 'category' => …] опубликованных
-        постов без текущего. Значения складываются в поле #post-related
-        через запятую: формат тот же, что у тегов, поэтому руками его тоже
-        можно править. */ ?>
-<div class="modal" id="related-modal" hidden>
-  <div class="modal__box modal__box--wide media-lib">
-    <div class="media-lib__head">
-      <h3 class="modal__title"><?= e(t('См. также')) ?></h3>
-      <button type="button" class="media-lib__close js-modal-close" title="<?= e(t('Закрыть')) ?>" aria-label="<?= e(t('Закрыть')) ?>"><?= icon('x') ?></button>
+<?php /* Выбор материалов для блока «См. также». Оформлена и ведёт себя как
+        джамп-бар (⌘K): строка поиска, список, стрелки и Enter — чтобы в панели
+        не появилось второго вида «окна со списком». Клик по строке добавляет
+        слаг в поле #post-related (повторный — убирает) и закрывает окно.
+        Требует $relatedOptions: ['slug', 'title', 'category']. */ ?>
+<div class="modal jump" id="related-modal" hidden>
+  <div class="modal__box jump__box">
+    <div class="jump__field">
+      <?= icon('search') ?>
+      <input type="text" id="related-search" autocomplete="off"
+             placeholder="<?= e(t('Найти пост для блока «Читайте также»…')) ?>">
+      <kbd>Esc</kbd>
     </div>
-    <div class="media-lib__body">
+    <div class="jump__list" id="related-list" role="listbox">
       <?php if (empty($relatedOptions)): ?>
-        <p class="muted media-lib__empty"><?= e(t('Других опубликованных постов пока нет.')) ?></p>
+        <p class="jump__empty"><?= e(t('Других опубликованных постов пока нет.')) ?></p>
       <?php else: ?>
-        <input type="search" class="related-pick__search" id="related-search" placeholder="<?= e(t('Поиск по заголовку…')) ?>">
-        <div class="related-pick" id="related-pick">
-          <?php foreach ($relatedOptions as $opt): ?>
-            <label class="related-pick__item" data-title="<?= e(mb_strtolower($opt['title'] . ' ' . $opt['slug'], 'UTF-8')) ?>">
-              <input type="checkbox" value="<?= e($opt['slug']) ?>">
-              <span class="related-pick__text">
-                <span class="related-pick__title"><?= e($opt['title'] !== '' ? $opt['title'] : $opt['slug']) ?></span>
-                <span class="related-pick__meta muted"><?= e($opt['category']) ?> · <?= e($opt['slug']) ?></span>
-              </span>
-            </label>
-          <?php endforeach; ?>
-        </div>
+        <?php foreach ($relatedOptions as $opt): ?>
+          <button type="button" class="jump__item" role="option" aria-selected="false"
+                  data-slug="<?= e($opt['slug']) ?>"
+                  data-search="<?= e(mb_strtolower($opt['title'] . ' ' . $opt['slug'], 'UTF-8')) ?>">
+            <span><?= e($opt['title'] !== '' ? $opt['title'] : $opt['slug']) ?></span>
+            <span class="jump__meta"><?= e($opt['category']) ?></span>
+          </button>
+        <?php endforeach; ?>
       <?php endif; ?>
-    </div>
-    <div class="modal__actions">
-      <button type="button" class="btn btn--secondary js-modal-close"><?= e(t('Отмена')) ?></button>
-      <button type="button" class="btn btn--primary" id="related-apply"><?= e(t('Готово')) ?></button>
     </div>
   </div>
 </div>
