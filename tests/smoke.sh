@@ -752,6 +752,58 @@ else
 fi
 sed -i.bak 's/,"demo_mode":true//' "$TMP/config.php"
 
+echo "«Запомнить меня»:"
+# Отдельный jar: логинимся с галочкой, потом выбрасываем сессионную куку и
+# проверяем, что в панель пускает одна лишь remember-кука.
+JAR_R="$TMP/cookies-remember.txt"
+CSRF_R="$(curl -s -c "$JAR_R" "$BASE/admin/" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//; s/"//')"
+curl -s -b "$JAR_R" -c "$JAR_R" -o /dev/null -X POST "$BASE/admin/" \
+    --data-urlencode "csrf=$CSRF_R" --data-urlencode "username=admin" \
+    --data-urlencode "password=smoke12345" --data-urlencode "remember=1"
+REM="$(grep deeno_remember "$JAR_R" | awk '{print $7}')"
+if [ -n "$REM" ]; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m вход с галочкой выдал remember-куку\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ remember-куки нет после входа с галочкой\033[0m\n'
+fi
+# Токен должен лежать в профиле хешем, а не как есть
+if grep -q '"remember"' "$TMP/users/admin.php" && ! grep -qF "${REM#*:}" "$TMP/users/admin.php"; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m токен в профиле хранится хешем\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ токен в профиле хранится не хешем\033[0m\n'
+fi
+check "только remember-кука → вход восстановлен" 200 -b "deeno_remember=$REM" "$BASE/admin/users/"
+check "чужая remember-кука → форма входа"        200 -b "deeno_remember=000000000000000000:$(printf '0%.0s' $(seq 1 64))" "$BASE/admin/"
+if curl -s -b "deeno_remember=000000000000000000:$(printf '0%.0s' $(seq 1 64))" "$BASE/admin/" | grep -q 'name="password"'; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m подделанная кука не пускает (показана форма входа)\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ подделанная кука пустила в панель\033[0m\n'
+fi
+# Вход без галочки куку не выдаёт
+JAR_N="$TMP/cookies-noremember.txt"
+CSRF_N="$(curl -s -c "$JAR_N" "$BASE/admin/" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//; s/"//')"
+curl -s -b "$JAR_N" -c "$JAR_N" -o /dev/null -X POST "$BASE/admin/" \
+    --data-urlencode "csrf=$CSRF_N" --data-urlencode "username=admin" --data-urlencode "password=smoke12345"
+if grep -q deeno_remember "$JAR_N"; then
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ кука выдана без галочки\033[0m\n'
+else
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m без галочки remember-куки нет\n'
+fi
+# Выход забывает устройство: кука после logout не должна пускать обратно
+JAR_L="$TMP/cookies-logout.txt"
+CSRF_L="$(curl -s -c "$JAR_L" "$BASE/admin/" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//; s/"//')"
+curl -s -b "$JAR_L" -c "$JAR_L" -o /dev/null -X POST "$BASE/admin/" \
+    --data-urlencode "csrf=$CSRF_L" --data-urlencode "username=admin" \
+    --data-urlencode "password=smoke12345" --data-urlencode "remember=1"
+REM_L="$(grep deeno_remember "$JAR_L" | awk '{print $7}')"
+CSRF_L2="$(curl -s -b "$JAR_L" "$BASE/admin/" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//; s/"//')"
+curl -s -b "$JAR_L" -c "$JAR_L" -o /dev/null -X POST "$BASE/admin/logout/" --data-urlencode "csrf=$CSRF_L2"
+if curl -s -b "deeno_remember=$REM_L" "$BASE/admin/" | grep -q 'name="password"'; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m выход забывает устройство\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ после выхода remember-кука всё ещё пускает\033[0m\n'
+fi
+
 echo "Приставки адресов (SEO-префиксы):"
 # Включаем приставки прямо в конфиге: в UI это Настройки → «Адреса».
 sed -i.bak 's/"sitemap_enabled":true/"sitemap_enabled":true,"post_prefix":"blog","category_prefix":"category"/' "$TMP/config.php"

@@ -37,6 +37,22 @@ class Security
     private const SESSION_TIMEOUT  = 3600;  // 1 час неактивности
     private const SESSION_ABSOLUTE = 86400; // жёсткий потолок: 24 часа с момента входа
 
+    /**
+     * «Запомнить меня». Потолки сессии выше остаются как есть — долгий вход
+     * делает НЕ длинная сессия, а отдельная кука: когда сессия истекла,
+     * по ней открывается новая. Так суточный потолок продолжает работать
+     * (сессия всё равно умирает), а человек не вводит пароль каждый день.
+     *
+     * Схема «селектор + валидатор»: в куке лежат оба, в профиле — селектор
+     * и sha256 валидатора. Поиск идёт по селектору, сравнение — hash_equals
+     * по хешу, поэтому чтение файлов профилей не выдаёт валидатор, а сравнение
+     * не зависит от времени. Валидатор одноразовый: при каждом автовходе
+     * токен заменяется новым.
+     */
+    public const  REMEMBER_COOKIE = 'deeno_remember';
+    private const REMEMBER_TTL    = 2592000;  // 30 дней
+    private const REMEMBER_MAX    = 5;        // столько устройств помним на аккаунт
+
     private string $securityBase;
     private string $legacyJson;
     private string $logDir;
@@ -148,6 +164,194 @@ class Security
     {
         unset($_SESSION['user'], $_SESSION['user_role'], $_SESSION['csrf'], $_SESSION['login_time']);
         session_regenerate_id(true);
+    }
+
+    // ----------------------------------------------------------------
+    // «Запомнить меня»
+    // ----------------------------------------------------------------
+
+    /**
+     * Выдать токен долгого входа и положить его в куку.
+     * Возвращает строку куки — тестам и вызывающему коду она нужна отдельно
+     * от setcookie(), которого в CLI и после вывода не существует.
+     */
+    public function rememberUser(array $user): string
+    {
+        $cookie = $this->issueRememberToken((string)($user['username'] ?? ''));
+        if ($cookie !== '') {
+            $this->sendRememberCookie($cookie, time() + self::REMEMBER_TTL);
+        }
+        return $cookie;
+    }
+
+    /**
+     * Записать новый токен в профиль. Возвращает значение для куки
+     * («селектор:валидатор») или '' — если пользователя нет или профиль
+     * не пишется.
+     */
+    public function issueRememberToken(string $username): string
+    {
+        $key = $this->userKey($username);
+        if ($key === '') {
+            return '';
+        }
+        $selector  = bin2hex(random_bytes(9));
+        $validator = bin2hex(random_bytes(32));
+        $token = [
+            'selector' => $selector,
+            'hash'     => hash('sha256', $validator),
+            'created'  => time(),
+            'expires'  => time() + self::REMEMBER_TTL,
+        ];
+
+        $root = defined('ROOT_DIR') ? ROOT_DIR : dirname(__DIR__);
+        $ok = DataFile::update($root . '/users/' . $key, function (array $user) use ($token): array {
+            $tokens = $this->pruneTokens((array)($user['remember'] ?? []));
+            $tokens[] = $token;
+            // Держим только последние REMEMBER_MAX устройств: список в профиле
+            // не должен расти бесконечно от каждого входа с новой машины
+            $user['remember'] = array_slice($tokens, -self::REMEMBER_MAX);
+            return $user;
+        });
+
+        return $ok ? $selector . ':' . $validator : '';
+    }
+
+    /**
+     * Чей это токен. Возвращает логин или null — токена нет, он просрочен
+     * или подделан. Сам вход не выполняет и токен не трогает.
+     */
+    public function rememberTokenOwner(string $cookie): ?string
+    {
+        [$selector, $validator] = $this->splitRememberCookie($cookie);
+        if ($selector === '') {
+            return null;
+        }
+        $root = defined('ROOT_DIR') ? ROOT_DIR : dirname(__DIR__);
+        foreach (glob($root . '/users/*.{php,json}', GLOB_BRACE) ?: [] as $file) {
+            $username = pathinfo($file, PATHINFO_FILENAME);
+            [$user] = DataFile::readWithLegacy($root . '/users/' . $username);
+            if (!is_array($user) || empty($user['active'])) {
+                continue;
+            }
+            foreach ((array)($user['remember'] ?? []) as $token) {
+                if (!is_array($token) || (string)($token['selector'] ?? '') !== $selector) {
+                    continue;
+                }
+                if ((int)($token['expires'] ?? 0) <= time()) {
+                    return null;
+                }
+                // hash_equals, а не ===: сравнение не должно зависеть от того,
+                // на каком символе разошлись строки
+                return hash_equals((string)($token['hash'] ?? ''), hash('sha256', $validator))
+                    ? (string)($user['username'] ?? $username)
+                    : null;
+            }
+        }
+        return null;
+    }
+
+    /** Убрать один токен (по куке) или все токены пользователя */
+    public function revokeRememberToken(string $username, string $cookie = ''): void
+    {
+        $key = $this->userKey($username);
+        if ($key === '') {
+            return;
+        }
+        [$selector] = $this->splitRememberCookie($cookie);
+        $root = defined('ROOT_DIR') ? ROOT_DIR : dirname(__DIR__);
+        DataFile::update($root . '/users/' . $key, function (array $user) use ($selector): array {
+            $tokens = $this->pruneTokens((array)($user['remember'] ?? []));
+            if ($selector !== '') {
+                $tokens = array_values(array_filter(
+                    $tokens,
+                    fn(array $t) => (string)($t['selector'] ?? '') !== $selector
+                ));
+            } else {
+                $tokens = [];   // «выйти на всех устройствах»
+            }
+            $user['remember'] = $tokens;
+            return $user;
+        });
+    }
+
+    /**
+     * Попытка войти по куке. Возвращает данные пользователя или null.
+     * Токен одноразовый: успешный вход сразу заменяет его новым, а неудачный
+     * гасит куку — браузер не будет носить мусор ещё месяц.
+     */
+    public function loginFromCookie(UserManager $users): ?array
+    {
+        $cookie = (string)($_COOKIE[self::REMEMBER_COOKIE] ?? '');
+        if ($cookie === '') {
+            return null;
+        }
+        $username = $this->rememberTokenOwner($cookie);
+        if ($username === null) {
+            $this->sendRememberCookie('', time() - 3600);
+            return null;
+        }
+        $user = $users->find($username);
+        if ($user === null || empty($user['active'])) {
+            $this->sendRememberCookie('', time() - 3600);
+            return null;
+        }
+
+        $this->revokeRememberToken($username, $cookie);
+        $this->loginUser($user);
+        $fresh = $this->issueRememberToken($username);
+        $this->sendRememberCookie($fresh, $fresh !== '' ? time() + self::REMEMBER_TTL : time() - 3600);
+
+        return $user;
+    }
+
+    /** Забыть это устройство: убрать токен из профиля и погасить куку */
+    public function forgetRemembered(string $username): void
+    {
+        $cookie = (string)($_COOKIE[self::REMEMBER_COOKIE] ?? '');
+        if ($cookie !== '') {
+            $this->revokeRememberToken($username, $cookie);
+        }
+        $this->sendRememberCookie('', time() - 3600);
+    }
+
+    /** @param array $tokens @return array живые токены, мусор отброшен */
+    private function pruneTokens(array $tokens): array
+    {
+        $now = time();
+        return array_values(array_filter($tokens, static fn($t) =>
+            is_array($t)
+            && (string)($t['selector'] ?? '') !== ''
+            && (string)($t['hash'] ?? '') !== ''
+            && (int)($t['expires'] ?? 0) > $now));
+    }
+
+    /** @return array{0: string, 1: string} селектор и валидатор из куки */
+    private function splitRememberCookie(string $cookie): array
+    {
+        $parts = explode(':', $cookie, 2);
+        $selector  = preg_match('/^[a-f0-9]{18}$/', $parts[0] ?? '') === 1 ? $parts[0] : '';
+        $validator = preg_match('/^[a-f0-9]{64}$/', $parts[1] ?? '') === 1 ? $parts[1] : '';
+        return $selector !== '' && $validator !== '' ? [$selector, $validator] : ['', ''];
+    }
+
+    private function sendRememberCookie(string $value, int $expires): void
+    {
+        if (headers_sent()) {
+            return;
+        }
+        setcookie(self::REMEMBER_COOKIE, $value, [
+            'expires'  => $expires,
+            'path'     => '/',
+            'secure'   => $this->isHttps(),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+        if ($value === '') {
+            unset($_COOKIE[self::REMEMBER_COOKIE]);
+        } else {
+            $_COOKIE[self::REMEMBER_COOKIE] = $value;
+        }
     }
 
     public function isHttps(): bool

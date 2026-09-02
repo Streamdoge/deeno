@@ -7,6 +7,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **"Remember me" on the sign-in form.** Sessions still expire — an hour of inactivity,
+  a day at most — but with the checkbox ticked the browser keeps a separate long-lived
+  key and deeno opens a fresh session from it instead of asking for the password again.
+  The key is valid for 30 days, is stored in the profile only as a hash (a copy of
+  `/users/` cannot be turned back into a working key), is replaced on every automatic
+  sign-in, and covers the last five devices. Signing out forgets that device; changing
+  the password forgets all of them, together with open sessions. The checkbox is hidden
+  in demo mode, and automatic sign-ins appear in the activity log marked as such.
+
 - **URL prefixes for posts and categories.** Settings → **"URLs"** adds an optional
   segment in front of post and category addresses: `blog` turns a post into
   `/blog/news/hello/`, `category` turns a section into `/category/news/`. Both are

@@ -870,6 +870,10 @@ a.sidebar__user:hover { color: var(--ink); }
 .alert--danger  { background: var(--ember-soft); border-color: transparent; color: var(--ember-deep); }
 .alert--success { color: var(--ink); }
 .alert--info    { background: var(--accent-soft); border-color: transparent; color: var(--ink); }
+/* «Запомнить меня» — между полем пароля и кнопкой: тот же чекбокс, что
+   в настройках, только с отступом под кнопку */
+.login-remember { margin: -4px 0 16px; font-size: 14px; color: var(--steel); }
+
 .login-demo { text-align: left; line-height: 1.6; }
 .login-demo code { background: var(--frost); padding: 1px 6px; border-radius: 4px; }
 

@@ -62,6 +62,14 @@ defined('FFC_ADMIN') or exit;
       <span class="field__label"><?= e(t('Пароль')) ?></span>
       <input type="password" name="password" required autocomplete="current-password" <?= $blocked ? 'disabled' : '' ?>>
     </label>
+    <?php /* В песочнице долгий вход не предлагаем: аккаунт там общий и
+             публичный, а данные сбрасываются каждый час. */ ?>
+    <?php if (empty($demoMode)): ?>
+      <label class="field field--check login-remember">
+        <input type="checkbox" name="remember" value="1" <?= $blocked ? 'disabled' : '' ?>>
+        <span><?= e(t('Запомнить меня')) ?></span>
+      </label>
+    <?php endif; ?>
     <button type="submit" class="btn btn--primary btn--block" <?= $blocked ? 'disabled' : '' ?>><?= e(t('Войти')) ?></button>
   </form>
 

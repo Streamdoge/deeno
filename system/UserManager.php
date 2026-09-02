@@ -133,6 +133,9 @@ class UserManager
     {
         $user['password']            = self::hashPassword($password);
         $user['password_changed_at'] = time();
+        // Смена пароля выгоняет и «запомненные» устройства: иначе увёденная
+        // кука пережила бы смену пароля, ради которой всё и затевалось
+        $user['remember'] = [];
         return $user;
     }
 

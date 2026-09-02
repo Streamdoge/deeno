@@ -123,6 +123,10 @@ if ($user === null && $action !== 'logout') {
                 $security->loginUser($found);
                 $security->clearFailures($ip, (string)$found['username']);
                 $users->touchLastLogin((string)$found['username']);
+                // Долгий вход — только по явной галочке и не в песочнице
+                if (!empty($_POST['remember']) && !isDemoMode()) {
+                    $security->rememberUser($found);
+                }
                 // Журнал заводим здесь со своим актором: общий инстанс создан
                 // до входа и о вошедшем ещё не знает
                 (new ActivityLog($config, $found, $ip))->record('auth.login');
@@ -160,6 +164,9 @@ if ($action === 'logout') {
     if ($isPost && $security->verifyCsrf($_POST['csrf'] ?? null)) {
         if ($user !== null) {
             (new ActivityLog($config, $user, $security->clientIp()))->record('auth.logout');
+            // Выход — это и «забудь это устройство»: иначе кука тут же вернула бы
+            // человека обратно, и кнопка «Выход» ничего бы не значила
+            $security->forgetRemembered((string)($user['username'] ?? ''));
         }
         $security->logout();
     }

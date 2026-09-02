@@ -74,6 +74,17 @@ $cms   = new ContentManager($config, $cache);
 $GLOBALS['ffcActivity'] = new ActivityLog($config, [], $security->clientIp());
 
 
+// «Запомнить меня»: сессия истекла, но кука жива — открываем новую сессию.
+// Стоит до чтения профиля ниже, иначе восстановленный вход не получил бы
+// свой язык и тему панели. В песочнице долгий вход выключен.
+if ($security->currentUser() === null && empty($config['demo_mode'])) {
+    $restored = $security->loginFromCookie($users);
+    if ($restored !== null) {
+        (new ActivityLog($config, $restored, $security->clientIp()))
+            ->record('auth.login', '', ['remember' => '1']);
+    }
+}
+
 $currentUser = $security->currentUser();
 $adminLang   = (string)($_SESSION['admin_lang'] ?? '');
 $adminTheme  = 'light';

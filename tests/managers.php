@@ -1105,6 +1105,81 @@ if ($hookRevs !== []) {
 }
 
 // ────────────────────────────────────────────────────────────
+section('«Запомнить меня» — токены долгого входа');
+
+$remSec   = new Security([]);
+$remUsers = new UserManager();
+$mkUser = function (string $login, bool $active = true) use ($remUsers): void {
+    $remUsers->save(UserManager::withNewPassword([
+        'username' => $login, 'display_name' => $login, 'email' => $login . '@b.c',
+        'role' => 'admin', 'active' => $active, 'created' => date('c'),
+    ], 'sandbox12345'));
+};
+$mkUser('anna');
+$mkUser('boris');
+
+$cookie = $remSec->issueRememberToken('anna');
+ok((bool)preg_match('/^[a-f0-9]{18}:[a-f0-9]{64}$/', $cookie), 'кука вида селектор:валидатор');
+
+$stored = $remUsers->find('anna');
+eq(1, count((array)($stored['remember'] ?? [])), 'токен записан в профиль');
+$token = $stored['remember'][0];
+ok(strpos($cookie, (string)$token['hash']) === false, 'в профиле хеш, а не сам валидатор');
+eq(hash('sha256', explode(':', $cookie)[1]), (string)$token['hash'], 'в профиле именно sha256 валидатора');
+
+eq('anna', $remSec->rememberTokenOwner($cookie), 'владелец токена определяется');
+eq(null, $remSec->rememberTokenOwner(''), 'пустая кука — никто');
+eq(null, $remSec->rememberTokenOwner('мусор'), 'мусорная кука — никто');
+[$sel, $val] = explode(':', $cookie);
+eq(null, $remSec->rememberTokenOwner($sel . ':' . str_repeat('0', 64)), 'подделанный валидатор не проходит');
+eq(null, $remSec->rememberTokenOwner(str_repeat('a', 18) . ':' . $val), 'чужой селектор не проходит');
+
+// Токен одного пользователя не открывает чужой аккаунт
+$borisCookie = $remSec->issueRememberToken('boris');
+eq('boris', $remSec->rememberTokenOwner($borisCookie), 'у каждого свой владелец');
+eq('anna', $remSec->rememberTokenOwner($cookie), 'чужой токен не перебивает свой');
+
+// Отзыв: один токен и все сразу
+$second = $remSec->issueRememberToken('anna');
+eq(2, count((array)($remUsers->find('anna')['remember'] ?? [])), 'второе устройство — второй токен');
+$remSec->revokeRememberToken('anna', $cookie);
+eq(null, $remSec->rememberTokenOwner($cookie), 'отозванный токен больше не работает');
+eq('anna', $remSec->rememberTokenOwner($second), 'второе устройство осталось');
+$remSec->revokeRememberToken('anna');
+eq(null, $remSec->rememberTokenOwner($second), 'отзыв без куки гасит все устройства');
+
+// Просроченный токен
+$expired = $remSec->issueRememberToken('anna');
+$rec = $remUsers->find('anna');
+$rec['remember'][0]['expires'] = time() - 10;
+$remUsers->save($rec);
+eq(null, $remSec->rememberTokenOwner($expired), 'просроченный токен не пускает');
+
+// Потолок устройств: помним последние пять
+$remSec->revokeRememberToken('anna');
+$last = '';
+for ($i = 0; $i < 7; $i++) { $last = $remSec->issueRememberToken('anna'); }
+eq(5, count((array)($remUsers->find('anna')['remember'] ?? [])), 'храним не больше пяти устройств');
+eq('anna', $remSec->rememberTokenOwner($last), 'последний токен жив');
+
+// Смена пароля выгоняет запомненные устройства
+$live = $remSec->issueRememberToken('anna');
+$remUsers->save(UserManager::withNewPassword((array)$remUsers->find('anna'), 'newpassword123'));
+eq([], (array)($remUsers->find('anna')['remember'] ?? []), 'смена пароля стирает токены');
+eq(null, $remSec->rememberTokenOwner($live), 'после смены пароля кука не пускает');
+
+// Отключённый пользователь
+$offCookie = $remSec->issueRememberToken('boris');
+$off = $remUsers->find('boris');
+$off['active'] = false;
+$remUsers->save($off);
+eq(null, $remSec->rememberTokenOwner($offCookie), 'отключённый аккаунт не пускает');
+
+eq('', $remSec->issueRememberToken('../evil'), 'мусорный логин токена не получает');
+
+foreach (['anna', 'boris'] as $login) { $remUsers->delete($login); }
+
+// ────────────────────────────────────────────────────────────
 section('Приставки адресов (SEO-префиксы)');
 
 eq('blog', ContentManager::normalizePrefix('blog'), 'обычная приставка');

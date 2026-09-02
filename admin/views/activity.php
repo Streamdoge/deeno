@@ -67,6 +67,7 @@ $groups = ActivityLog::groups();
           $notes = [];
           if (($meta['new'] ?? '') !== '')      $notes[] = t('создан');
           if (($meta['self'] ?? '') !== '')     $notes[] = t('свой профиль');
+          if (($meta['remember'] ?? '') !== '') $notes[] = t('по сохранённому входу');
           if (($meta['password'] ?? '') !== '') $notes[] = t('смена пароля');
           if (($meta['status'] ?? '') !== '')   $notes[] = (string)$meta['status'];
           if (($meta['slug'] ?? '') !== '')     $notes[] = '→ ' . (string)$meta['slug'];

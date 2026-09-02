@@ -553,5 +553,26 @@ to change their name, email, password.
 | Backups | ✓ | — | — |
 | Activity log | ✓ | — | — |
 
+### Staying signed in
+
+The sign-in form has a **"Remember me"** checkbox. Without it a session ends after an
+hour of inactivity, and in any case a day after you signed in — deliberately, so a
+forgotten open tab isn't a way in. With it, the browser also keeps a separate long-lived
+key: when the session runs out, deeno opens a new one from that key instead of asking
+for the password again. The key lasts 30 days and only works from the browser it was
+issued to.
+
+What cancels it:
+
+- **Sign out** — the button in the sidebar footer forgets that device. This is the
+  normal way to end a "remembered" sign-in.
+- **Changing the password** — yours or one an administrator sets for you — forgets
+  every remembered device at once, along with any open sessions.
+- 30 days of not using it, or five newer devices (deeno keeps the last five).
+
+The key itself is never stored on the server: the profile keeps only a hash of it, so
+even a copy of `/users/` cannot be turned back into a working key. The checkbox is
+hidden in demo mode.
+
 An author additionally can't insert arbitrary HTML into post text — the content is
 rendered in safe mode (XSS protection for non-administrators).
