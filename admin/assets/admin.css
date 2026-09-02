@@ -1640,6 +1640,19 @@ body.is-locked {
   border-top: 1px solid var(--hairline);
 }
 
+/* Журнал: очистка — квадратная иконка справа в строке фильтров. Тихая
+   в покое (рамка как у полей, иконка --fog) и краснеющая на ховере — тот же
+   язык, что у действий в темах и плагинах, только высотой с поля фильтра. */
+.filters__form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.activity-clear {
+  width: 38px;
+  margin-left: auto;
+  background: var(--paper);
+  border-color: var(--hairline-strong);
+  color: var(--fog);
+}
+.activity-clear:not(:disabled):hover { border-color: transparent; }
+
 /* ---------- Панель форматирования Markdown ---------- */
 
 .md-toolbar {

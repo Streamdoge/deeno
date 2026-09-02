@@ -21,7 +21,8 @@ $groups = ActivityLog::groups();
   <div class="alert alert--info"><?= e(t('Запись журнала выключена в настройках — новые действия не фиксируются.')) ?></div>
 <?php endif; ?>
 
-<form method="get" action="<?= e($adminBase) ?>activity/" class="filters js-autofilter">
+<div class="filters">
+  <form method="get" action="<?= e($adminBase) ?>activity/" class="filters__form js-autofilter">
   <select name="group">
     <option value=""><?= e(t('Все действия')) ?></option>
     <?php foreach ($groups as $key => $label): ?>
@@ -35,7 +36,12 @@ $groups = ActivityLog::groups();
     <?php endforeach; ?>
   </select>
   <input type="search" name="q" placeholder="<?= e(t('Поиск по объекту…')) ?>" value="<?= e($fSearch) ?>">
-</form>
+  </form>
+  <?php if (!empty($rows)): ?>
+    <button type="button" class="btn btn--icon btn--danger activity-clear" id="activity-clear-btn"
+            title="<?= e(t('Очистить журнал')) ?>" aria-label="<?= e(t('Очистить журнал')) ?>"><?= icon('trash') ?></button>
+  <?php endif; ?>
+</div>
 
 <div class="card">
 <?php if (empty($rows)): ?>
@@ -102,10 +108,6 @@ $groups = ActivityLog::groups();
 <?php endif; ?>
 
 <?php if (!empty($rows)): ?>
-  <div class="actions" style="margin-top:16px">
-    <button type="button" class="btn btn--small btn--secondary" id="activity-clear-btn"><?= icon('trash') ?><?= e(t('Очистить журнал')) ?></button>
-  </div>
-
   <div class="modal" id="activity-clear-modal" hidden>
     <div class="modal__box">
       <h3 class="modal__title"><?= e(t('Очистить журнал?')) ?></h3>
