@@ -12,7 +12,7 @@ class FrontmatterSerializer
     /** Порядок полей в шапке — как в разделе 5.1 ТЗ */
     private const FIELD_ORDER = [
         'title', 'slug', 'date', 'date_modified', 'author', 'status',
-        'scheduled_date', 'category', 'tags', 'cover', 'excerpt',
+        'scheduled_date', 'category', 'tags', 'related', 'cover', 'excerpt',
         'template', 'position', 'icon',
         'seo_title', 'seo_description', 'seo_noindex', 'canonical',
         'og_title', 'og_image', 'og_description',

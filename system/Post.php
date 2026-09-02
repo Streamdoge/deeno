@@ -15,6 +15,8 @@ class Post
     public string $status;
     public string $author;
     public array  $tags;
+    /** Слаги постов из поля `related` — ручные ссылки «См. также» */
+    public array  $relatedSlugs;
     public string $cover;
     public string $excerpt_raw;
     public bool $safeHtml = false;
@@ -68,6 +70,10 @@ class Post
         $this->status          = (string)($meta['status'] ?? 'draft');
         $this->author          = (string)($meta['author'] ?? '');
         $this->tags            = (array)($meta['tags'] ?? []);
+        $this->relatedSlugs    = array_values(array_filter(
+            array_map(fn($v) => trim((string)$v), (array)($meta['related'] ?? [])),
+            fn(string $v) => $v !== ''
+        ));
         $this->cover           = (string)($meta['cover'] ?? '');
         $this->excerpt_raw     = (string)($meta['excerpt'] ?? '');
         $this->safeHtml        = !empty($meta['safe_html']);

@@ -113,6 +113,12 @@ before this mark becomes the excerpt on the list page if the "Excerpt" field is 
 below); you can't type a value outside the list. **Tags** — comma-separated, created
 on the fly; there's no separate tag management.
 
+**See also** — links to other posts for the theme's "Read also" block: comma-separated
+slugs, or the chain-icon button opens a list of published posts with a search box.
+The order you set is the order the theme shows. Leave it empty and the theme falls back
+to posts with matching tags, as before; a partial list is topped up the same way. A slug
+that stops resolving (the post was deleted or unpublished) is quietly skipped.
+
 **Cover** — a file path, or the image-icon button opens the media library. When you
 upload a new image (as a cover or into the text) you can **crop and rotate** it — a
 free aspect ratio or 1:1 / 4:3 / 16:9. Below is an optional **"Icon"** (image or

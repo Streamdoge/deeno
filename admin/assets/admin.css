@@ -1644,6 +1644,35 @@ body.is-locked {
   border-top: 1px solid var(--hairline);
 }
 
+/* Список выбора материалов для «См. также»: строки-чекбоксы с поиском.
+   Своя сетка не нужна — это обычный список, поэтому только отступы и рамки. */
+.related-pick__search {
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius);
+  font-family: inherit;
+  font-size: 14px;
+  background: var(--input-fill);
+  color: var(--ink);
+}
+.related-pick { display: flex; flex-direction: column; gap: 2px; max-height: 46vh; overflow-y: auto; }
+.related-pick__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.related-pick__item:hover { background: var(--frost); }
+.related-pick__item[hidden] { display: none; }
+.related-pick__item input { width: auto; flex: none; }
+.related-pick__text { display: flex; flex-direction: column; min-width: 0; }
+.related-pick__title { font-size: 14px; color: var(--ink); }
+.related-pick__meta { font-size: 12px; }
+
 /* Журнал: очистка — квадратная иконка справа в строке фильтров. Тихая
    в покое (рамка как у полей, иконка --fog) и краснеющая на ховере — тот же
    язык, что у действий в темах и плагинах, только высотой с поля фильтра. */

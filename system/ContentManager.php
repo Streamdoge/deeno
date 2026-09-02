@@ -234,16 +234,38 @@ class ContentManager
     public function related(Post $current, int $limit = 3): array
     {
         $all = $this->posts();
+
+        // Ручные ссылки «См. также» идут первыми и в том порядке, в каком их
+        // расставил автор: он знает про связь больше, чем совпадение тегов.
+        // Слаг, который никуда не ведёт (пост удалили, сняли с публикации),
+        // просто пропускается — блок в теме не должен ломаться из-за этого.
+        $picked = [];
+        $bySlug = [];
+        foreach ($all as $post) {
+            $bySlug[$post->slug] = $post;
+        }
+        foreach ($current->relatedSlugs as $slug) {
+            if ($slug !== $current->slug && isset($bySlug[$slug]) && !isset($picked[$slug])) {
+                $picked[$slug] = $bySlug[$slug];
+            }
+        }
+        if (count($picked) >= $limit) {
+            return array_values(array_slice($picked, 0, $limit));
+        }
+
+        // Остаток добираем по общим тегам, как и раньше
         $scored = [];
         foreach ($all as $post) {
-            if ($post->slug === $current->slug) continue;
+            if ($post->slug === $current->slug || isset($picked[$post->slug])) continue;
             $common = count(array_intersect($post->tags, $current->tags));
             if ($common > 0) {
                 $scored[] = ['post' => $post, 'score' => $common];
             }
         }
         usort($scored, fn($a, $b) => $b['score'] <=> $a['score']);
-        return array_map(fn($s) => $s['post'], array_slice($scored, 0, $limit));
+        $rest = array_map(fn($s) => $s['post'], array_slice($scored, 0, $limit - count($picked)));
+
+        return array_merge(array_values($picked), $rest);
     }
 
     /**

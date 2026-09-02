@@ -1024,6 +1024,59 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
     modal.addEventListener('click', function (e) { if (e.target === modal) modal.hidden = true; });
   });
 
+  // ---------- Модалка «См. также» ----------
+  // Поле остаётся обычным текстовым (слаги через запятую) — модалка только
+  // расставляет галочки и собирает их обратно в строку.
+  var relModal = document.getElementById('related-modal');
+  var relField = document.getElementById('post-related');
+  if (relModal && relField) {
+    var relBtn    = document.getElementById('related-pick-btn');
+    var relApply  = document.getElementById('related-apply');
+    var relSearch = document.getElementById('related-search');
+    var relItems  = relModal.querySelectorAll('.related-pick__item');
+
+    var relCurrent = function () {
+      return relField.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    };
+
+    if (relBtn) {
+      relBtn.addEventListener('click', function () {
+        var chosen = relCurrent();
+        relItems.forEach(function (item) {
+          var box = item.querySelector('input');
+          box.checked = chosen.indexOf(box.value) !== -1;
+        });
+        relModal.hidden = false;
+        if (relSearch) { relSearch.value = ''; relSearch.dispatchEvent(new Event('input')); }
+      });
+    }
+    if (relSearch) {
+      relSearch.addEventListener('input', function () {
+        var q = relSearch.value.trim().toLowerCase();
+        relItems.forEach(function (item) {
+          item.hidden = q !== '' && (item.dataset.title || '').indexOf(q) === -1;
+        });
+      });
+    }
+    if (relApply) {
+      relApply.addEventListener('click', function () {
+        // Порядок сохраняем прежний: то, что уже было в поле, остаётся впереди —
+        // автор мог расставить ссылки осознанно
+        var chosen = relCurrent();
+        var picked = [];
+        relItems.forEach(function (item) {
+          var box = item.querySelector('input');
+          if (box.checked) picked.push(box.value);
+        });
+        var kept = chosen.filter(function (slug) { return picked.indexOf(slug) !== -1; });
+        picked.forEach(function (slug) { if (kept.indexOf(slug) === -1) kept.push(slug); });
+        relField.value = kept.join(', ');
+        relModal.hidden = true;
+      });
+    }
+    relModal.addEventListener('click', function (e) { if (e.target === relModal) relModal.hidden = true; });
+  }
+
   // ---------- Модалка очистки журнала ----------
   var aModal = document.getElementById('activity-clear-modal');
   var aBtn   = document.getElementById('activity-clear-btn');

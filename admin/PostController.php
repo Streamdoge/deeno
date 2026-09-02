@@ -139,6 +139,7 @@ class PostController
             'scheduled_date' => $status === 'scheduled' ? trim((string)($post['scheduled_date'] ?? '')) : '',
             'category'       => Slugger::make((string)($post['category'] ?? '')),
             'tags'           => $this->parseTags((string)($post['tags'] ?? '')),
+            'related'        => $this->parseRelated((string)($post['related'] ?? ''), $slug),
             'cover'          => trim((string)($post['cover'] ?? '')),
             'excerpt'        => trim((string)($post['excerpt'] ?? '')),
             'template'       => trim((string)($post['template'] ?? '')),
@@ -344,6 +345,22 @@ class PostController
     {
         if (!is_file($path)) return null;
         return FrontmatterParser::parse((string)file_get_contents($path))['meta'];
+    }
+
+    /**
+     * Слаги «См. также» из строки формы. Приводим тем же Slugger, что и адреса,
+     * убираем дубли и сам материал: ссылка поста на себя — единственный способ
+     * получить бесконечную карусель «читайте также».
+     *
+     * @return string[]
+     */
+    private function parseRelated(string $raw, string $selfSlug): array
+    {
+        $slugs = array_map('trim', explode(',', $raw));
+        $slugs = array_filter($slugs, fn($s) => $s !== '');
+        $slugs = array_map(fn($s) => Slugger::make($s), $slugs);
+        $slugs = array_filter($slugs, fn($s) => $s !== '' && $s !== $selfSlug);
+        return array_values(array_unique($slugs));
     }
 
     private function parseTags(string $raw): array

@@ -37,6 +37,22 @@ if ($action === 'posts' || $action === 'pages') {
         if ($type === 'post') {
             require_once dirname(__DIR__) . '/CategoryController.php';
             $data['categoryList'] = (new CategoryController($cms))->all();
+
+            // Кандидаты для «См. также»: только опубликованные и без текущего —
+            // ссылка на черновик в теме всё равно никуда не приведёт
+            $categories = new CategoryManager();
+            $data['relatedOptions'] = [];
+            foreach ($cms->posts() as $candidate) {
+                if ($candidate->slug === (string)($data['meta']['slug'] ?? '')) {
+                    continue;
+                }
+                $catSlug = $candidate->category !== '' ? $candidate->category : Post::DEFAULT_CATEGORY;
+                $data['relatedOptions'][] = [
+                    'slug'     => $candidate->slug,
+                    'title'    => $candidate->title,
+                    'category' => $categories->get($catSlug)['title'],
+                ];
+            }
         }
 
         adminRender('editor', $common + $data + [

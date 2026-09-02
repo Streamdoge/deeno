@@ -164,6 +164,8 @@ $post->author           // Author
 $post->category         // ⚠️ This is a slug, NOT a human-readable name — see
                         // the "CategoryManager" section below if you need the name
 $post->tags             // Array of tags
+$post->relatedSlugs     // Slugs the author picked for "See also" (raw field);
+                        // for ready Post objects use $cms->related($post, 3)
 $post->cover            // Cover URL ('' if none) — for og:image and metadata
 $post->coverSrc()       // Cover URL for <img src> — with a ?v cache-busting mark
 $post->icon             // Navigation icon: image path or emoji, '' if none
@@ -197,7 +199,8 @@ $cms->categories()                      // ['slug' => count, ...] — slugs only
 $cms->tags()                            // ['tag' => count, ...]
 $cms->menuPages()                       // Pages for the menu (by position)
 $cms->pages()                           // All static pages
-$cms->related($post, 3)                 // Related posts (by tags)
+$cms->related($post, 3)                 // Related posts: the author's own picks first,
+                                        // then similar ones by tags
 ```
 
 > **Which posts a theme sees.** Every call above returns only publicly visible
@@ -474,8 +477,11 @@ $e = fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 <?php endif; ?>
 ```
 
-In `post.php`, `$cms->related($post, 3)` is similarly useful — three related posts by
-tags, for a "Read also" block at the end of an article.
+In `post.php`, `$cms->related($post, 3)` is similarly useful — a "Read also" block at
+the end of an article. It returns the posts the author picked by hand in the editor
+("See also"), in their order, and fills the rest up to the limit with posts sharing
+tags. A picked slug that no longer resolves to a published post is skipped, so the
+block never shows a dead link — a theme can just render what it gets.
 
 ## Example: a minimal layout.php
 

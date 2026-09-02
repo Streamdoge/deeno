@@ -1126,6 +1126,63 @@ if ($hookRevs !== []) {
 }
 
 // ────────────────────────────────────────────────────────────
+section('«См. также» — ручные связи между постами');
+
+$relDir = $TMP . '/content/posts';
+foreach (glob($relDir . '/*.md') ?: [] as $f) { @unlink($f); }
+$mkRel = function (string $file, string $slug, string $tags = '', string $related = '') use ($relDir): void {
+    $head = "---\ntitle: {$slug}\nslug: {$slug}\nstatus: published\ncategory: novosti\ndate: 2026-09-01\n";
+    if ($tags !== '')    $head .= "tags: [{$tags}]\n";
+    if ($related !== '') $head .= "related: [{$related}]\n";
+    file_put_contents($relDir . '/' . $file, $head . "---\nТекст.\n");
+};
+$mkRel('r1.md', 'alpha',   'php', 'gamma, beta');
+$mkRel('r2.md', 'beta',    'php');
+$mkRel('r3.md', 'gamma',   'cms');
+$mkRel('r4.md', 'delta',   'php');
+$mkRel('r5.md', 'broken',  '',    'net-takogo, delta');
+$mkRel('r6.md', 'selfref', '',    'selfref');
+
+$relCms = new ContentManager(['site_url' => 'https://example.test']);
+$byName = [];
+foreach ($relCms->posts() as $rp) { $byName[$rp->slug] = $rp; }
+
+eq(['gamma', 'beta'], $byName['alpha']->relatedSlugs, 'слаги «См. также» прочитаны из шапки');
+eq([], $byName['beta']->relatedSlugs, 'без поля список пуст');
+
+$rel = array_map(fn(Post $p) => $p->slug, $relCms->related($byName['alpha'], 3));
+eq(['gamma', 'beta', 'delta'], $rel, 'ручные идут первыми в своём порядке, добор — по тегам');
+
+$relLimited = array_map(fn(Post $p) => $p->slug, $relCms->related($byName['alpha'], 1));
+eq(['gamma'], $relLimited, 'лимит режет список, ручная связь важнее тега');
+
+$relBroken = array_map(fn(Post $p) => $p->slug, $relCms->related($byName['broken'], 3));
+eq(['delta'], $relBroken, 'несуществующий слаг пропускается, а не ломает блок');
+
+$relSelf = array_map(fn(Post $p) => $p->slug, $relCms->related($byName['selfref'], 3));
+eq([], $relSelf, 'ссылка поста на себя игнорируется');
+
+// Тегового добора не происходит, если ручных уже хватает
+$mkRel('r7.md', 'full', 'php', 'beta, gamma, delta');
+$relCms2 = new ContentManager(['site_url' => 'https://example.test']);
+$full = null;
+foreach ($relCms2->posts() as $rp) { if ($rp->slug === 'full') $full = $rp; }
+eq(['beta', 'gamma', 'delta'], array_map(fn(Post $p) => $p->slug, $relCms2->related($full, 3)),
+   'при полном ручном списке добор по тегам не нужен');
+
+// Сохранение через контроллер: слаги чистятся, дубли и сам пост убираются
+$relPc = new PostController($relCms2, new Security([]), []);
+$saved = $relPc->save([
+    'type' => 'post', 'title' => 'Связанный', 'slug' => 'linked', 'status' => 'published',
+    'content' => 'текст', 'related' => ' Beta , beta,  linked , Гамма Дельта , ',
+], ['username' => 'admin', 'role' => 'admin']);
+$linkedMeta = FrontmatterParser::parse((string)file_get_contents($relDir . '/' . $saved['filename']))['meta'];
+eq(['beta', 'gamma-delta'], (array)($linkedMeta['related'] ?? []),
+   'контроллер: регистр приведён, дубль и ссылка на себя убраны, текст превращён в слаг');
+
+foreach (glob($relDir . '/*.md') ?: [] as $f) { @unlink($f); }
+
+// ────────────────────────────────────────────────────────────
 section('«Запомнить меня» — токены долгого входа');
 
 $remSec   = new Security([]);

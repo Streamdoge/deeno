@@ -195,6 +195,16 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
           <input type="text" name="tags" value="<?= e($tags) ?>" placeholder="php, cms">
         </label>
         <div class="field">
+          <span class="field__label"><?= e(t('См. также')) ?></span>
+          <div class="cover-picker">
+            <input type="text" name="related" id="post-related"
+                   value="<?= e(implode(', ', (array)($meta['related'] ?? []))) ?>" placeholder="slug-1, slug-2">
+            <button type="button" class="btn btn--icon btn--secondary js-pick-related" id="related-pick-btn"
+                    title="<?= e(t('Выбрать материалы')) ?>" aria-label="<?= e(t('Выбрать материалы')) ?>"><?= icon('link') ?></button>
+          </div>
+          <span class="field__hint"><?= e(t('Ссылки на другие посты в блоке «Читайте также». Пусто — тема подберёт похожие по тегам.')) ?></span>
+        </div>
+        <div class="field">
           <span class="field__label"><?= e(t('Обложка')) ?></span>
           <div class="cover-picker">
             <input type="text" name="cover" id="post-cover" value="<?= $m('cover') ?>" placeholder="/media/2026/07/cover.jpg">
@@ -315,3 +325,4 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
 
 <!-- Модалка выбора изображения из медиатеки (обложка, OG image, вставка в текст) -->
 <?php include __DIR__ . '/_media-pick-modal.php'; ?>
+<?php if (!$isPage): ?><?php include __DIR__ . '/_related-modal.php'; ?><?php endif; ?>

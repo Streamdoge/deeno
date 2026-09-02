@@ -475,5 +475,10 @@
   "Например category: /category/рубрика/. Разводит совпадающие адреса рубрики и страницы.": "For example category: /category/section/. Frees a page slug that collides with a category.",
   "Старые адреса продолжат работать: они отдают 301 на новые.": "Old addresses keep working — they answer with a 301 to the new ones.",
   "Запомнить меня": "Remember me",
-  "по сохранённому входу": "from a saved sign-in"
+  "по сохранённому входу": "from a saved sign-in",
+  "См. также": "See also",
+  "Выбрать материалы": "Pick posts",
+  "Ссылки на другие посты в блоке «Читайте также». Пусто — тема подберёт похожие по тегам.": "Links shown in the theme's \"Read also\" block. Leave empty and the theme picks similar posts by tags.",
+  "Других опубликованных постов пока нет.": "There are no other published posts yet.",
+  "Готово": "Done"
 }

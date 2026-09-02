@@ -7,6 +7,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **"See also" — hand-picked links between posts.** The editor gets a **See also**
+  field: pick posts from a searchable list (or type slugs), and the theme's "Read also"
+  block shows exactly those, in your order, instead of guessing. Themes need no changes
+  — `$cms->related($post, 3)` returns the picks first and tops the list up with
+  tag-matched posts as before, so a partial list still fills out. A slug that no longer
+  resolves to a published post is skipped rather than rendered as a dead link.
+
 - **A feed per category.** `/<category>/rss.xml` carries just that section's posts,
   with the category's own title and description; the category page announces it, so
   subscribing from there gives a reader that section only. Addresses that aren't
