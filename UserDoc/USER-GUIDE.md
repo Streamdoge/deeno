@@ -13,6 +13,7 @@ for building themes/plugins, see [THEME.md](THEME.md) and [PLUGINS.md](PLUGINS.m
 - [Pages and menu](#pages-and-menu)
 - [Media](#media)
 - [Categories](#categories)
+- [Structure](#structure)
 - [Themes](#themes)
 - [Documentation / wiki (the deeno-docs theme)](#documentation--wiki-the-deeno-docs-theme)
 - [Plugins](#plugins)
@@ -32,6 +33,7 @@ is for and who can see it.
 | **Posts** | Feed articles: create, edit, statuses, filters by status/category, search | everyone (author — their own only) |
 | **Categories** | Post sections: title, slug, description, merging | admin, editor |
 | **Pages** | Static pages ("About", "Contact") and site menu items | admin, editor |
+| **Structure** | The whole site as a tree of sections and articles; drag to reorder or move between sections | admin, editor |
 | **Media** | Media library: upload with crop/rotate, grid/list, inserting into posts, covers | everyone |
 | **Users** | Accounts and roles | admin |
 | **Themes** | Site appearance: activation, install from ZIP | admin |
@@ -295,6 +297,24 @@ slug `2026`), that category keeps the address — the archive doesn't take it ov
 The stock themes turn the byline and the date on a post card into links to these pages;
 a custom theme can do the same with `$post->authorUrl()` and `$post->archiveUrl()` (see
 [THEME.md](THEME.md)).
+
+## Structure
+
+**Structure** (admin and editor) shows every section with its articles as one tree and
+lets you drag them: change the order inside a section, or drop an article into another
+section. Drafts and scheduled posts are in the tree too — it's a working view, not the
+public site — and each title links to its editor.
+
+Every drop saves immediately; the card edges flash green on success and red if the save
+failed. What exactly gets saved depends on the sorting mode in **Settings → Site**:
+
+- **manual** order — positions are stored, so the order you set is the order the site shows;
+- any automatic order (alphabet, dates) — the position would be recomputed anyway, so
+  reordering inside a section is not offered; **moving an article to another section
+  still works**, and it leaves a 301 redirect from the old address.
+
+The documentation theme also allows dragging on the site itself; this section does the
+same regardless of which theme is active.
 
 ## Themes
 
@@ -574,6 +594,7 @@ to change their name, email, password.
 | Pages | ✓ | ✓ | — |
 | Media | ✓ | ✓ | ✓ |
 | Categories | ✓ | ✓ | — |
+| Structure | ✓ | ✓ | — |
 | Themes | ✓ | — | — |
 | Plugins | ✓ | — | — |
 | Users | ✓ | — | — |

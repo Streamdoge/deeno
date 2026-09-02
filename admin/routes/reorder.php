@@ -45,6 +45,7 @@ if ($action === 'reorder' && $isPost) {
 
     $catMgr    = new CategoryManager();
     $redirects = new RedirectManager();
+    $prefix    = ContentManager::normalizePrefix($config['post_prefix'] ?? '');
     foreach ($payload['sections'] as $i => $sec) {
         $cat      = (string)($sec['category'] ?? '');
         $storeCat = $cat === Post::DEFAULT_CATEGORY ? '' : $cat;
@@ -60,10 +61,15 @@ if ($action === 'reorder' && $isPost) {
             $moved   = $oldCat !== $newCat;
             // Перенос в другой раздел меняет URL → 301-редирект
             if ($moved) {
-                $redirects->add(
-                    '/' . $oldCat . '/' . $post->slug . '/',
-                    '/' . ($storeCat !== '' ? $storeCat : Post::DEFAULT_CATEGORY) . '/' . $post->slug . '/'
-                );
+                // Приставка адресов из настроек — в путях редиректа тоже,
+                // иначе 301 будет вести на несуществующий адрес
+                $head = '/' . ($prefix !== '' ? $prefix . '/' : '');
+                $to   = $head . ($storeCat !== '' ? $storeCat : Post::DEFAULT_CATEGORY) . '/' . $post->slug . '/';
+                $redirects->add($head . $oldCat . '/' . $post->slug . '/', $to);
+                if ($prefix !== '') {
+                    // Ссылки, розданные до включения приставки
+                    $redirects->add('/' . $oldCat . '/' . $post->slug . '/', $to);
+                }
             }
             $meta = [];
             if ($manualPosts) $meta['position'] = (int)$j;

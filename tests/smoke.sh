@@ -522,10 +522,30 @@ check "author: плагины закрыты → 403"        403 -b "$JAR2" "$BA
 check "author: темы закрыты → 403"           403 -b "$JAR2" "$BASE/admin/themes/"
 check "author: бэкапы закрыты → 403"         403 -b "$JAR2" "$BASE/admin/backups/"
 check "author: журнал закрыт → 403"          403 -b "$JAR2" "$BASE/admin/activity/"
+check "author: структура закрыта → 403"      403 -b "$JAR2" "$BASE/admin/structure/"
 check "author: расстановка закрыта → 403"    403 -b "$JAR2" -X POST "$BASE/admin/reorder/" \
     --data-urlencode "csrf=$CSRF_A" --data-urlencode 'data={"sections":[]}'
 # Личные настройки панели открыты всем ролям — это не дыра, а осознанное решение
 check "author: настройки панели доступны → 200"  200 -b "$JAR2" "$BASE/admin/settings/"
+
+echo "Структура (расстановка в админке):"
+check "структура: админ → 200"   200 -b "$JAR" "$BASE/admin/structure/"
+# Дерево должно нести данные для сохранения и сам материал
+STRUCT="$(curl -s -b "$JAR" "$BASE/admin/structure/")"
+if printf '%s' "$STRUCT" | grep -q 'data-url="/admin/reorder/"' \
+   && printf '%s' "$STRUCT" | grep -q 'data-file="hello.md"' \
+   && printf '%s' "$STRUCT" | grep -q 'data-category="novosti"'; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m структура: дерево несёт файл, раздел и адрес сохранения\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ структура: в дереве нет нужных data-атрибутов\033[0m\n'
+fi
+# Непубличные материалы в дереве видны (это рабочий инструмент, а не витрина):
+# у smoke к этому месту остаются отложенный и unlisted
+if printf '%s' "$STRUCT" | grep -q 'badge badge--'; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m структура: непубличные материалы тоже в дереве\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ структура: непубличных материалов нет в дереве\033[0m\n'
+fi
 
 echo "Журнал действий:"
 check "журнал: админ → 200"   200 -b "$JAR" "$BASE/admin/activity/"
@@ -870,7 +890,8 @@ CSRF_B="$(curl -s -b "$JAR" "$BASE/admin/backups/" | grep -oE 'name="csrf" value
 cfgValue() { php -r '$c = json_decode(preg_replace("/^<\?php.*?\?>/s", "", file_get_contents($argv[1])), true); echo (string)($c[$argv[2]] ?? "");' "$TMP/config.php" "$1"; }
 
 curl -s -o /dev/null -b "$JAR" -X POST "$BASE/admin/backups/schedule/" \
-    --data-urlencode "csrf=$CSRF_B" --data-urlencode "backup_schedule=weekly" --data-urlencode "backups_keep=3"
+    --data-urlencode "csrf=$CSRF_B" --data-urlencode "backup_auto=1" \
+    --data-urlencode "backup_schedule=weekly" --data-urlencode "backups_keep=3"
 if [ "$(cfgValue backup_schedule)" = "weekly" ] && [ "$(cfgValue backups_keep)" = "3" ]; then
     PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m расписание и лимит сохранены в конфиг\n'
 else
@@ -879,11 +900,21 @@ fi
 
 # Мусорное значение расписания и лимит за пределами — приводятся к безопасным
 curl -s -o /dev/null -b "$JAR" -X POST "$BASE/admin/backups/schedule/" \
-    --data-urlencode "csrf=$CSRF_B" --data-urlencode "backup_schedule=каждую-минуту" --data-urlencode "backups_keep=999"
+    --data-urlencode "csrf=$CSRF_B" --data-urlencode "backup_auto=1" \
+    --data-urlencode "backup_schedule=каждую-минуту" --data-urlencode "backups_keep=999"
 if [ "$(cfgValue backup_schedule)" = "off" ] && [ "$(cfgValue backups_keep)" = "100" ]; then
     PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m незнакомое расписание → «выключено», лимит обрезан\n'
 else
     FAIL=$((FAIL + 1)); printf '  \033[31m✗ мусорное расписание попало в конфиг\033[0m\n'
+fi
+
+# Выключенный тумблер гасит расписание, даже если период в форме остался
+curl -s -o /dev/null -b "$JAR" -X POST "$BASE/admin/backups/schedule/" \
+    --data-urlencode "csrf=$CSRF_B" --data-urlencode "backup_schedule=daily" --data-urlencode "backups_keep=5"
+if [ "$(cfgValue backup_schedule)" = "off" ] && [ "$(cfgValue backups_keep)" = "5" ]; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m тумблер выключен → расписание off, лимит сохранён\n'
+else
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ выключенный тумблер не выключил расписание\033[0m\n'
 fi
 
 # Крон-скрипт запускается только из командной строки

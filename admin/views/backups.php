@@ -35,38 +35,26 @@ $scheduleLabels = [
   </form>
 </div>
 
-<?php /* Где лежат архивы. В них users/ и config.php, поэтому по умолчанию
-         хранилище вынесено за пределы сайта — здесь это видно. */ ?>
-<p class="muted" style="margin:-4px 0 16px;font-size:13px;overflow-wrap:anywhere">
-  <?= e(t('Хранилище:')) ?> <code style="overflow-wrap:anywhere;white-space:normal"><?= e($backupsDir) ?></code>
-  <?php if (!$backupsSafe): ?>
-    — <?= e(t('внутри сайта; надёжнее вынести за его пределы (см. документацию)')) ?>
-  <?php endif; ?>
-</p>
-
 <div class="card">
   <h2 class="card__title"><?= e(t('Автоматически')) ?></h2>
   <form method="post" action="<?= e($adminBase) ?>backups/schedule/" class="backup-schedule">
     <?= $security->csrfField() ?>
-    <label class="field">
-      <span class="field__label"><?= e(t('Создавать бэкап')) ?></span>
-      <select name="backup_schedule">
-        <?php foreach ($schedules as $key): ?>
-          <option value="<?= e($key) ?>" <?= $backupSchedule === $key ? 'selected' : '' ?>><?= e($scheduleLabels[$key] ?? $key) ?></option>
-        <?php endforeach; ?>
-      </select>
+    <label class="switch-check">
+      <input type="checkbox" name="backup_auto" id="backup-auto" value="1" <?= $backupSchedule !== 'off' ? 'checked' : '' ?>>
+      <span class="switch-check__track"><span class="switch__knob"></span></span>
+      <span><?= e(t('Создавать по расписанию')) ?></span>
     </label>
-    <label class="field">
-      <span class="field__label"><?= e(t('Хранить копий')) ?></span>
+    <select name="backup_schedule" id="backup-period" class="backup-schedule__period" <?= $backupSchedule === 'off' ? 'disabled' : '' ?>>
+      <?php foreach ($schedules as $key): if ($key === 'off') continue; ?>
+        <option value="<?= e($key) ?>" <?= $backupSchedule === $key ? 'selected' : '' ?>><?= e($scheduleLabels[$key] ?? $key) ?></option>
+      <?php endforeach; ?>
+    </select>
+    <label class="backup-schedule__keep">
+      <span><?= e(t('хранить')) ?></span>
       <input type="number" name="backups_keep" min="0" max="100" value="<?= (int)$backupKeep ?>">
     </label>
-    <button type="submit" class="btn btn--secondary"><?= e(t('Сохранить')) ?></button>
+    <button type="submit" class="btn btn--icon btn--primary" title="<?= e(t('Сохранить')) ?>" aria-label="<?= e(t('Сохранить')) ?>"><?= icon('tick') ?></button>
   </form>
-  <p class="field__hint" style="margin:12px 0 0">
-    <?= e(t('Проверка идёт при заходе на «Обзор». Надёжнее — крон раз в сутки:')) ?>
-    <code>php <?= e(rtrim(ROOT_DIR, '/')) ?>/system/cron.php</code>.
-    <?= e(t('Лишние архивы сверх лимита удаляются, начиная с самых старых; 0 — не удалять.')) ?>
-  </p>
 </div>
 
 <div class="card">

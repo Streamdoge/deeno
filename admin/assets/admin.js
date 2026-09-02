@@ -1024,6 +1024,97 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
     modal.addEventListener('click', function (e) { if (e.target === modal) modal.hidden = true; });
   });
 
+  // ---------- Бэкапы: тумблер расписания ----------
+  // Период при выключенном тумблере не нужен, но и не стирается: включат
+  // обратно — выбор останется прежним. Итог всё равно решает сервер.
+  var backupAuto = document.getElementById('backup-auto');
+  var backupPeriod = document.getElementById('backup-period');
+  if (backupAuto && backupPeriod) {
+    backupAuto.addEventListener('change', function () {
+      backupPeriod.disabled = !backupAuto.checked;
+    });
+  }
+
+  // ---------- Структура: расстановка перетаскиванием ----------
+  // Правила «что можно двигать» дублируются здесь только ради отзывчивости:
+  // решает всё равно сервер (/admin/reorder/), JS обойти нетрудно.
+  (function () {
+    var tree = document.getElementById('structure');
+    if (!tree) return;
+    var url    = tree.dataset.url;
+    var csrf   = tree.dataset.csrf;
+    var manual = tree.dataset.manualPosts !== '0';
+    var dragged = null;
+    var fromList = null;
+
+    tree.querySelectorAll('.structure__item').forEach(function (el) {
+      el.addEventListener('dragstart', function (e) {
+        dragged  = el;
+        fromList = el.closest('.structure__items');
+        el.classList.add('is-dragging');
+        try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); } catch (x) {}
+      });
+      el.addEventListener('dragend', function () {
+        el.classList.remove('is-dragging');
+        if (dragged) { dragged = null; save(); }
+      });
+    });
+
+    tree.addEventListener('dragover', function (e) {
+      if (!dragged) return;
+      var list = e.target.closest ? e.target.closest('.structure__items') : null;
+      if (!list) return;
+      // Порядок статей считается автоматически — внутри своего раздела
+      // перестановка ничего не сохранит, поэтому её и не показываем
+      if (!manual && list === fromList) return;
+      e.preventDefault();
+      var target = e.target.closest('.structure__item');
+      if (target && target !== dragged) {
+        var r = target.getBoundingClientRect();
+        list.insertBefore(dragged, e.clientY < r.top + r.height / 2 ? target : target.nextSibling);
+      } else if (!target) {
+        list.appendChild(dragged);
+      }
+    });
+
+    function save() {
+      var sections = [];
+      tree.querySelectorAll('.structure__section').forEach(function (sec) {
+        var posts = [];
+        sec.querySelectorAll('.structure__item').forEach(function (item) {
+          if (item.dataset.file) posts.push(item.dataset.file);
+        });
+        sections.push({ category: sec.dataset.category || '', posts: posts });
+      });
+      var body = new URLSearchParams();
+      body.set('csrf', csrf);
+      body.set('data', JSON.stringify({ sections: sections }));
+      fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+        credentials: 'same-origin'
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { flash(!!(d && d.ok)); })
+        .catch(function () { flash(false); });
+    }
+
+    function flash(ok) {
+      tree.classList.remove('is-saved', 'is-failed');
+      tree.classList.add(ok ? 'is-saved' : 'is-failed');
+      setTimeout(function () { tree.classList.remove('is-saved', 'is-failed'); }, 900);
+      // Счётчики в шапках разделов после переноса обязаны сойтись с содержимым
+      tree.querySelectorAll('.structure__section').forEach(function (sec) {
+        var count = sec.querySelectorAll('.structure__item').length;
+        var badge = sec.querySelector('.structure__count');
+        if (badge) badge.textContent = String(count);
+        var empty = sec.querySelector('.structure__empty');
+        if (empty) empty.hidden = count > 0;
+      });
+    }
+  })();
+
   // ---------- Окно «См. также» ----------
   // Ведёт себя как джамп-бар: поиск, стрелки, Enter, Esc. Клик по строке
   // добавляет слаг в поле (повторный — убирает) и закрывает окно: так же,

@@ -299,6 +299,7 @@ $routes = [
     'pages'      => 'posts',
     'categories' => 'categories',
     'reorder'    => 'reorder',
+    'structure'  => 'structure',
     'themes'     => 'themes',
     'plugins'    => 'plugins',
     'profile'    => 'profile',

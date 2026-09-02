@@ -823,6 +823,32 @@ a.sidebar__user:hover { color: var(--ink); }
 }
 .filters select,
 .filters input { padding-top: 0; padding-bottom: 0; }
+/* Контролы расписания бэкапа живут вне .filters/.field, но выглядеть должны
+   так же — иначе на странице появляется второй вид полей */
+.backup-schedule select,
+.backup-schedule input[type="number"] {
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius);
+  font-family: inherit;
+  font-size: 14px;
+  background: var(--input-fill);
+  color: var(--ink);
+}
+.backup-schedule select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: var(--select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 14px;
+  padding-right: 32px;
+}
+.backup-schedule select:focus,
+.backup-schedule input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
 .filters input::placeholder,
 .field input::placeholder { color: var(--fog); }
 .filters input[type="search"] { min-width: 220px; }
@@ -1644,10 +1670,15 @@ body.is-locked {
   border-top: 1px solid var(--hairline);
 }
 
-/* Расписание автобэкапа: два поля и кнопка в строку, как фильтры списка */
-.backup-schedule { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
-.backup-schedule .field { margin: 0; }
-.backup-schedule select, .backup-schedule input { min-width: 160px; }
+/* Расписание автобэкапа: одна строка — тумблер, период, счётчик копий и
+   кнопка-галочка. Контролы ровно такой ширины, какая нужна: это настройка
+   из трёх значений, а не форма. */
+.backup-schedule { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.backup-schedule__period { height: 38px; padding: 0 12px; }
+.backup-schedule__keep { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--steel); }
+.backup-schedule__keep input { width: 72px; height: 38px; padding: 0 10px; text-align: center; }
+.backup-schedule__period:disabled,
+.backup-schedule__keep input:disabled { opacity: .5; }
 
 /* «См. также» пользуется оформлением джамп-бара целиком. Своего здесь два
    правила: пункты этого списка — кнопки (в палитре — ссылки), поэтому гасим
@@ -2330,3 +2361,52 @@ kbd {
   .topbar { gap: 10px; padding: 0 16px; }
   .crumbs { flex: 1; }
 }
+
+/* ---------- Структура: дерево разделов и статей с перетаскиванием ---------- */
+
+.structure { display: flex; flex-direction: column; gap: 16px; }
+.structure__section { padding: 0; }
+.structure__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+.structure__head .ico { margin-right: 0; color: var(--fog); }
+.structure__title { margin: 0; }
+.structure__count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--fog);
+  font-variant-numeric: tabular-nums;
+}
+.structure__items { padding: 6px; min-height: 44px; }
+.structure__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  cursor: grab;
+}
+.structure__item:hover { background: var(--frost); }
+.structure__item.is-dragging { opacity: .45; cursor: grabbing; }
+.structure__grip { display: inline-flex; color: var(--fog); flex: none; }
+.structure__grip .ico { margin-right: 0; }
+.structure__grip .ico svg { width: 14px; height: 14px; }
+.structure__name {
+  color: var(--ink);
+  font-size: 14px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.structure__date { margin-left: auto; font-size: 12px; flex: none; }
+.structure__empty { margin: 0; padding: 8px 10px; font-size: 13px; }
+
+/* Итог сохранения: рамка раздела на секунду зеленеет или краснеет —
+   тот же приём, что в теме документации, отдельного тоста тут не нужно */
+.structure.is-saved .structure__section { border-color: var(--ok); }
+.structure.is-failed .structure__section { border-color: var(--ember); }

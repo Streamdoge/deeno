@@ -45,6 +45,8 @@ $uiTheme = ($adminTheme ?? 'light') === 'dark' ? 'dark' : 'light';
       <?php if (($user['role'] ?? '') !== 'author'): ?>
         <a href="<?= e($adminBase) ?>categories/" class="<?= $action === 'categories' ? 'active' : '' ?>"><?= icon('tag') ?><?= e(t('Категории')) ?><span class="sidebar__count"><?= (int)($navCounts['categories'] ?? 0) ?></span></a>
         <a href="<?= e($adminBase) ?>pages/" class="<?= $action === 'pages' ? 'active' : '' ?>"><?= icon('file') ?><?= e(t('Страницы')) ?><span class="sidebar__count"><?= (int)($navCounts['pages'] ?? 0) ?></span></a>
+        <?php /* Структура — рядом с контентом: это раскладка материалов, а не системная настройка */ ?>
+        <a href="<?= e($adminBase) ?>structure/" class="<?= $action === 'structure' ? 'active' : '' ?>"><?= icon('layers') ?><?= e(t('Структура')) ?></a>
       <?php endif; ?>
       <a href="<?= e($adminBase) ?>media/" class="<?= $action === 'media' ? 'active' : '' ?>"><?= icon('image') ?><?= e(t('Медиа')) ?></a>
 
@@ -85,7 +87,9 @@ $uiTheme = ($adminTheme ?? 'light') === 'dark' ? 'dark' : 'light';
     <?php endif; ?>
     <?php
     // Хлебные крошки: раздел (ссылка) / текущий заголовок
-    $sections = [
+    // Имя специально не «$sections»: layout подключается ДО вьюхи и любую
+    // одноимённую переменную раздела затёр бы (так уже случилось со «Структурой»)
+    $crumbSections = [
         'posts'      => t('Посты'),
         'pages'      => t('Страницы'),
         'categories' => t('Категории'),
@@ -95,9 +99,11 @@ $uiTheme = ($adminTheme ?? 'light') === 'dark' ? 'dark' : 'light';
         'themes'     => t('Темы'),
         'plugins'    => t('Плагины'),
         'backups'    => t('Бэкапы'),
+        'structure'  => t('Структура'),
+        'activity'   => t('Журнал'),
         'settings'   => t('Настройки'),
     ];
-    $sectionLabel = $sections[$action] ?? '';
+    $sectionLabel = $crumbSections[$action] ?? '';
     $hasCrumb = $sectionLabel !== '' && $sectionLabel !== $title;
     ?>
     <header class="topbar">

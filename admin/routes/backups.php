@@ -52,9 +52,14 @@ if ($action === 'backups') {
         if (!$security->verifyCsrf($_POST['csrf'] ?? null)) {
             csrfFail();
         }
+        // Периодичность и «включено» — разные контролы: тумблер выключен,
+        // а выбранный период остаётся в поле, чтобы при включении не выбирать заново
         $schedule = (string)($_POST['backup_schedule'] ?? 'off');
+        if (empty($_POST['backup_auto']) || !isset(BackupManager::SCHEDULES[$schedule]) || $schedule === 'off') {
+            $schedule = 'off';
+        }
         $merged = array_merge($config, [
-            'backup_schedule' => isset(BackupManager::SCHEDULES[$schedule]) ? $schedule : 'off',
+            'backup_schedule' => $schedule,
             'backups_keep'    => max(0, min(100, (int)($_POST['backups_keep'] ?? BackupManager::DEFAULT_KEEP))),
         ]);
         if (!DataFile::writeMigrating(ROOT_DIR . '/config', $merged)) {

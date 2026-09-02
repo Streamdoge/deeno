@@ -7,6 +7,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **"Structure" — the site as a tree, with drag to arrange.** A new admin section shows
+  all sections and their articles at once: drag to reorder inside a section or to move
+  an article into another one (which leaves a 301 from the old address). Drafts and
+  scheduled posts are included, each title opens its editor, and every drop saves at
+  once. When Settings → Site uses an automatic order, reordering inside a section isn't
+  offered — it would be recomputed on the next page load — but moving between sections
+  still works. Until now this existed only in the documentation theme, on the site
+  itself; the section works with any theme.
+
 - **Backups on a schedule.** The Backups page can now make them by itself — daily,
   weekly or monthly — and keep only the last N archives, deleting the oldest first.
   The schedule is checked when the dashboard is opened, so it works on hosting without
