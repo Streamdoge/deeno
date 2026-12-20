@@ -132,6 +132,33 @@ if (cd "$SITE" && php system/cron.php); then printf 'Cron accepted incomplete sn
 test -f "$ARCHIVE"
 printf 'Cron success, full restore and cron failure verified\n'
 
+# Simulate two daily schedule boundaries without changing the system clock.
+# Retention must keep the latest confirmed snapshot; a failed run keeps the prior archive.
+config '{"plugins":["rss","social-links","p1-valid"],"backups_keep":2}'
+(cd "$SITE" && php system/cron.php)
+SECOND="$(find "$ARCHIVES" -name 'backup-*.zip' -type f ! -name "$(basename "$ARCHIVE")" | head -1)"
+test -n "$SECOND"
+test -f "$ARCHIVE"
+# A second run before the interval elapses is a no-op.
+(cd "$SITE" && php system/cron.php)
+test "$(find "$ARCHIVES" -name 'backup-*.zip' -type f | wc -l | tr -d ' ')" = 2
+# Age both confirmed archives, with the original older than the second.
+touch -t 200001020000 "$SECOND"
+mkdir -p "$SITE/cache/pages"
+printf '%s' '<?php return [];' > "$SITE/cache/pages/stale.php"
+printf '%s' '<?php return [];' > "$SITE/cache/pages/fresh.php"
+touch -t 200001010000 "$SITE/cache/pages/stale.php"
+(cd "$SITE" && php system/cron.php)
+test ! -f "$ARCHIVE"
+test -f "$SECOND"
+test "$(find "$ARCHIVES" -name 'backup-*.zip' -type f | wc -l | tr -d ' ')" = 2
+test ! -f "$SITE/cache/pages/stale.php"
+test -f "$SITE/cache/pages/fresh.php"
+THIRD="$(find "$ARCHIVES" -name 'backup-*.zip' -type f ! -name "$(basename "$SECOND")" | head -1)"
+php -r 'define("ROOT_DIR",$argv[1]);spl_autoload_register(fn($c)=>require ROOT_DIR."/system/$c.php");if(!(new BackupManager([]))->verifyArchive($argv[2],true)||!(new BackupManager([]))->verifyArchive($argv[3],true))exit(1);' "$SITE" "$SECOND" "$THIRD"
+printf 'Daily schedule, no-op before due, verified retention and stale cache pruning verified\n'
+
+
 # P3: каждый комплектный ZIP устанавливается отдельно поверх ядра с default.
 config '{"plugins":[],"homepage":"","theme":"default","cache_enabled":false,"backup_schedule":"off"}'
 mkdir "$WORK/p3-themes"

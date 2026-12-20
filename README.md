@@ -5,7 +5,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/PHP-8.0%2B-777bb4" alt="PHP 8.0+">
   <img src="https://img.shields.io/badge/License-MIT-green" alt="License: MIT">
-  <img src="https://img.shields.io/badge/version-1.1.0-4F6EF7" alt="Version 1.1.0">
+  <img src="https://img.shields.io/badge/version-1.2.0-4F6EF7" alt="Version 1.2.0">
   <img src="https://img.shields.io/badge/database-none-4F6EF7" alt="No database">
 </p>
 
@@ -21,7 +21,7 @@ locked inside a database you can't reach.
 ## Why deeno
 
 - **No database.** Nothing to create, configure, or back up separately.
-- **Runs anywhere.** Any shared hosting with PHP 8.0+. Nothing to compile.
+- **Runs anywhere.** Shared hosting with PHP 8.0+, the required extensions and protected file paths. Nothing to compile.
 - **Yours, in plain files.** Content is Markdown, settings are plain files. Move it,
   copy it, edit it in Notepad — it's just files.
 - **Everything included.** Editor, media library, SEO, RSS, search, dark mode,
@@ -35,18 +35,19 @@ locked inside a database you can't reach.
 2. Open `https://your-site/install.php`.
 3. Create your account — and publish.
 
-That's it. The wizard checks everything for you and cleans up after itself.
+That's it. The wizard checks the environment and cleans up after itself.
+
+For a production site, use a security-supported, fully patched PHP version (PHP 8.4 or 8.5 are recommended), with `mbstring`, `session` and `json`. Enable `zip` for backups and theme/plugin installation, `fileinfo` and `dom` for media uploads, and `gd` for image optimization. Configure HTTPS and use the supplied `.htaccess` rules on Apache or the equivalent rules in `nginx.conf.example`. Check that direct HTTP access to `system/`, `users/`, `content/`, `cache/` and `backups/` is denied.
 
 ## Updating
 
 Replace the code, keep your data:
 
-- **Overwrite:** `index.php`, `admin/`, `system/`, `themes/`, `plugins/` — except
-  the runtime files listed below, which live inside those folders
+- **Overwrite:** `index.php`, `.htaccess`, `admin/`, `system/`, and the bundled themes and plugins — except runtime files listed below. On nginx, update the server rules using `nginx.conf.example`. Preserve custom themes and plugins.
 - **Leave alone:** `config.php`, `users/`, `content/` (posts, pages and their
   revision history), `media/`, `cache/`, `backups/`, `system/secret.key`,
-  `system/security-data.php`, `system/security.json`, `system/categories.php`,
-  `system/redirects.json`, `system/plugin-data.php`, `system/logs/`,
+  `system/security-data.php`, `system/security.json`, `system/categories.php`, `system/categories.json`,
+  `system/redirects.json`, `system/plugin-data.php`, `system/plugin-data.json`, `system/logs/`,
   `system/sessions/`
 
 Overwriting any of those loses real data: `plugin-data.php` holds every plugin's
@@ -58,7 +59,7 @@ Then open the admin panel once. deeno compares the data version stored in
 you'll see a toast when it does. Nothing else is required; the release notes
 will say so explicitly if a release ever needs a manual step.
 
-Back up before updating: **Backups → Create backup**.
+Before updating, use **Backups → Create backup**, download the verified full snapshot, and retain an off-site copy. To recover, restore the complete snapshot into an empty test directory, verify its manifest and check the site before switching traffic. See [Backups and restore](UserDoc/USER-GUIDE.md#backups).
 
 ## Screenshots
 

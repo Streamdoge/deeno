@@ -111,7 +111,27 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   don't silently disappear) and restores the protective `.htaccess` files.
   Upgrading no longer needs manual steps from the release notes.
 
+### Changed
+
+- Backups are complete, verified site snapshots with a SHA-256 file manifest, including
+  CMS code, content, users, configuration, themes, plugins and statistics. Scheduled
+  creation and retention preserve the previous verified archive if a backup fails.
+- Public search includes published posts and pages with 50 results per page. Admin
+  lookup dialogs load paginated results on demand. The editor uses Ctrl/Cmd+Shift+K
+  for links, while Ctrl/Cmd+K opens quick navigation.
+- Content catalogs, dashboard counters and asset caching avoid redundant processing
+  and transfers. Statistics count page views accurately and label bounded top-page
+  and daily unique counts.
+- Added automated browser acceptance tests for Chromium, Firefox and WebKit.
+  The PHP compatibility matrix covers 8.0–8.6.
+
 ### Fixed
+
+- Prevent address collisions and stale edits from overwriting other work. Conflicts
+  display the submitted text and a message. The homepage must be replaced before
+  its current page can be unpublished.
+- Harden file writes, grouped changes, revision restoration and migration. Failed
+  operations preserve the previous state and report failure.
 
 - **The plugin settings button was not square.** In a plugin row it inherited
   plain small-button padding and rendered as a 36×26 rectangle next to the 28×28
@@ -124,6 +144,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   code, and a test pins the contract.
 
 ### Security
+
+- Revoking an account terminates access immediately, and role changes take effect on
+  the next request. Hardened direct HTTP protections for service paths, dotfiles,
+  private content, archives and executable media on supported server configurations.
 
 - **Backups are stored outside the site folder now.** An archive contains `users/`
   and `config.php`, and on hosts where nginx serves static files directly the

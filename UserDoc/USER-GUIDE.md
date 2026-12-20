@@ -403,11 +403,11 @@ For writing your own plugins, see [PLUGINS.md](PLUGINS.md).
 
 ## Backups
 
-**Settings → Backups → Create backup** — assembles a ZIP archive: posts and pages
-(with their [revision history](#revision-history)), media, users, installed themes,
-`config.php` and the category/redirect data from `system/`. The CMS's own code (`admin/`, `system/` except a couple of data files,
-`index.php`) is not in the archive — it doesn't change between your content edits and
-is updated separately (see [README → Updating](../README.md#updating)).
+**Backups → Create backup** creates a complete ZIP snapshot of the site: posts, pages,
+revision history, media, users, configuration, statistics, themes, plugins and the CMS code.
+Each new archive is checked against its file manifest (`deeno-backup-manifest.json`).
+Active sessions, persistent login tokens, temporary caches and earlier archives do not
+need to be restored. Keep a downloaded copy outside the web server.
 
 Download the archive with the "Download" button — it isn't stored anywhere except your
 server (and your computer after downloading).
@@ -417,7 +417,7 @@ keeps them **outside the site folder** — in your hosting account's home direct
 (`~/deeno-backups-xxxxxxxx/`), where the web server can't reach them. The exact path is
 shown above the list on the Backups page. If that isn't possible (no writable directory
 above the site), deeno falls back to `/backups/` inside the site and says so on the same
-line; the file name then carries a random suffix so the URL can't be guessed. You can
+line; verify that direct HTTP access is denied before using this fallback. You can
 also set the location yourself with `"backups_dir": "/absolute/path"` in `config.php`.
 Archives created before this change stay visible and downloadable.
 
@@ -443,19 +443,20 @@ when an archive is created and stays quiet otherwise. It refuses to run over HTT
 
 ### Manual restore
 
-There's no ready "Restore" button in the interface — if something goes wrong, restore
-over FTP/SFTP:
+There is no restore button in the interface. Use a clean, separate directory to restore a
+snapshot, then switch the site only after the following checks pass.
 
-1. Unpack the downloaded `backup-YYYY-MM-DD-HHMMSS-xxxxxxxxxxxx.zip` locally.
-2. Upload onto the server over the current files, replacing the contents of: `content/`
-   (posts, pages and their revision history), `media/`, `users/`, `themes/`,
-   `config.php`, `system/categories.php`, `system/redirects.json`,
-   `system/plugin-data.php` (the three `system/` files are in the archive only if
-   they existed at backup time).
-3. The backup doesn't touch the CMS code (`system/*.php`, `admin/`, `index.php`) — you
-   don't need to touch it either, only the items above.
-4. Clear `/cache/` (just delete everything inside — it rebuilds itself the next time the
-   site is opened).
+1. Download a full verified archive and keep a separate copy of the current site before replacing it.
+2. Extract the entire ZIP into an empty directory. Compare every listed file's SHA-256 with
+   `deeno-backup-manifest.json`. An archive without this manifest is an older-format backup
+   and requires the original matching CMS code and a separate integrity check.
+3. Set the restored site's URL, hosting configuration and archive storage path as necessary.
+   Make the normal data/cache directories writable by PHP and ensure the service paths are closed to HTTP.
+4. Open the restored public site and sign in again. Check content, media, settings, active
+   themes/plugins and statistics. The cache and sessions are recreated as needed.
+5. After successful verification, replace the installation or switch the document root.
+   Restoring a snapshot replaces data with its state at the backup time. Keep the current copy
+   until the recovered site has been accepted.
 
 ### After updating deeno itself
 
