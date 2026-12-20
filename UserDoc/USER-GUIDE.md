@@ -38,13 +38,13 @@ is for and who can see it.
 | **Users** | Accounts and roles | admin |
 | **Themes** | Site appearance: activation, install from ZIP | admin |
 | **Plugins** | Extensions (on/off toggles), install from ZIP | admin |
-| **Backups** | Content backups as ZIP | admin |
+| **Backups** | Complete site snapshots as ZIP | admin |
 | **Activity** | Log of what happened in the panel: sign-ins, edits, deletions, installs | admin |
 | **Settings** | Site, theme, date format, home page, socials, RSS/Sitemap, cache, photo optimization | admin |
 | **Profile** *(in the sidebar footer)* | Your name, email, password | everyone |
 
 **Search and navigate (⌘K / Ctrl+K)** — the jump bar at the top: instant navigation
-to any post, page or action by name.
+to accessible posts, pages or actions by name. In the editor, Ctrl/Cmd+Shift+K inserts a Markdown link.
 
 ## Overview (dashboard)
 
@@ -62,13 +62,13 @@ sees metrics for their own posts only.
 The chart has two lines: indigo — **views** (all page opens), teal — **unique
 visitors** per day. Hover the cursor and the tooltip shows both numbers for that day.
 
-How uniques are counted: on each visit a hash is taken of the visitor's IP address
-and browser, keyed to a secret that **changes every day**; only a truncated hash
-lands in the statistics file. Neither the IP nor the page address of the visitor is
-stored anywhere, and no cookie is set for the counter — so no cookie banner is needed
-for statistics. The flip side: **uniques are counted within a day only**. Someone who
-visited you five days in a row is five daily "uniques", not one for the month. Visits
-from within an open admin session and search-crawler requests are not counted.
+Daily unique counts use a truncated keyed hash of the visitor's IP address and user
+agent. The key changes by calendar day and the counter stores up to 5,000 identifiers
+per day. The statistics counter itself stores no raw IP address and sets no cookie.
+The top-pages list includes the first 500 distinct paths per day, while total views
+still count subsequent eligible views. A visitor returning on five days contributes
+one daily unique on each of those days. Visits from an open admin session, search
+results and crawler requests are excluded from the counter.
 
 The second line appears once data accumulates: statistics collected before the update
 have no uniques yet.

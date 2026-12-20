@@ -36,6 +36,7 @@ test('public navigation, search, unpublished content', async ({ page }) => {
 });
 
 test('admin navigation, keyboard palette and 200% equivalent reflow', async ({ page }) => {
+  await page.goto('/');
   await login(page);
   const chart = page.locator('.linechart__line').first();
   await expect(chart).toHaveAttribute('d', /^M[\d., ]+C/);
@@ -112,7 +113,21 @@ test('editor preview, lazy pickers, shortcuts and publication', async ({ page, c
   await expect(page.locator('#editor-form')).toBeVisible();
   await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
   await expect(content).toHaveValue(new RegExp(`^${marker}\\n?$`));
+  const stalePage = await context.newPage();
+  await stalePage.goto(page.url());
+  const latest = `${marker} accepted`;
+  const stale = `${marker} conflicting`;
+  await content.fill(latest);
+  await page.locator('#save-btn').click();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+  await expect(content).toHaveValue(new RegExp(`^${latest}\\n?$`));
+  await stalePage.locator('#post-content').fill(stale);
+  await stalePage.locator('#save-btn').click();
+  await expect(stalePage.getByText(/This item has changed/)).toBeVisible();
+  await expect(stalePage.locator('#post-content')).toHaveValue(stale);
+  await stalePage.close();
   await page.goto(`/section-0/browser-${suffix}/`);
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
-  await expect(page.getByText(marker, { exact: true })).toBeVisible();
+  await expect(page.getByText(latest, { exact: true })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(stale);
 });
