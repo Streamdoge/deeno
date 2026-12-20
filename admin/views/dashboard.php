@@ -2,7 +2,7 @@
 declare(strict_types=1);
 defined('FFC_ADMIN') or exit;
 
-/** @var array $counters  @var Post[] $recent  @var array $checklist  @var string $adminBase
+/** @var array $counters  @var array $checklist  @var string $adminBase
  *  @var int $viewsTotal  @var array $viewsDaily  @var array $topPages  @var array $sysinfo
  *  @var string $statsMonthLabel  @var int $inWork  @var int $views7  @var ?int $viewsTrend  @var ?int $backupDays */
 
@@ -26,9 +26,12 @@ $lcPath = function (array $p): string {
     $m = array_fill(0, $n, 0.0);
     $m[0] = $sl[0];
     $m[$n - 1] = $sl[$n - 2];
+    $previousSlope = $sl[0];
     for ($i = 1; $i < $n - 1; $i++) {
-        $m[$i] = ($sl[$i - 1] == 0.0 || $sl[$i] == 0.0 || ($sl[$i - 1] > 0) !== ($sl[$i] > 0))
-            ? 0.0 : ($sl[$i - 1] + $sl[$i]) / 2;
+        $currentSlope = $sl[$i];
+        $m[$i] = ($previousSlope == 0.0 || $currentSlope == 0.0 || ($previousSlope > 0) !== ($currentSlope > 0))
+            ? 0.0 : ($previousSlope + $currentSlope) / 2;
+        $previousSlope = $currentSlope;
     }
     for ($i = 0; $i < $n - 1; $i++) {
         if ($sl[$i] == 0.0) {
@@ -85,6 +88,16 @@ $lcArea = $lcLine !== '' ? $lcLine . 'L100,100 L0,100 Z' : '';
 $hasUniq     = array_sum($uniqVals) > 0;
 $lcUniqLine  = $hasUniq ? $lcPath($lcUniq) : '';
 ?>
+<?php if (!empty($statsError)): ?>
+  <p class="alert alert--danger"><?= e(t('Не удалось обновить статистику. Журнал просмотров сохранён.')) ?></p>
+<?php endif; ?>
+<?php if (!empty($mailLastError)): ?>
+  <p class="alert alert--danger"><?= e(t($mailLastError)) ?></p>
+<?php endif; ?>
+<?php if (!empty($autoBackupError) || !empty($backupLastError)): ?>
+  <p class="alert alert--danger"><?= e(t('Не удалось создать бэкап:')) ?> <?= e(t($autoBackupError ?: $backupLastError)) ?></p>
+<?php endif; ?>
+
 
 <div class="cards">
   <?php /* Порядок карточек: сначала то, за чем следят чаще всего (2026-07-20) */ ?>
@@ -123,7 +136,7 @@ $lcUniqLine  = $hasUniq ? $lcPath($lcUniq) : '';
       <?php if ($hasUniq): ?>
         <div class="chart-legend">
           <span class="chart-legend__item"><span class="chart-legend__swatch"></span><?= e(t('Просмотры')) ?></span>
-          <span class="chart-legend__item"><span class="chart-legend__swatch chart-legend__swatch--uniq"></span><?= e(t('Уникальные')) ?></span>
+          <span class="chart-legend__item"><span class="chart-legend__swatch chart-legend__swatch--uniq"></span><?= e(t('Уникальные за день (до 5000)')) ?></span>
         </div>
       <?php endif; ?>
     </div>
@@ -190,31 +203,11 @@ $lcUniqLine  = $hasUniq ? $lcPath($lcUniq) : '';
   </div>
 
   <div class="card-stack">
-    <?php /* «Последние материалы» скрыт по решению пользователя (2026-07-12).
-             Вернуть: убрать false && */ ?>
-    <?php if (false): ?>
-    <div class="card">
-      <h2 class="card__title"><?= e(t('Последние материалы')) ?></h2>
-      <?php if (empty($recent)): ?>
-        <p class="muted"><?= e(t('Постов пока нет.')) ?></p>
-      <?php else: ?>
-        <table class="table">
-          <?php foreach ($recent as $p): ?>
-            <tr>
-              <td class="table__title"><a href="<?= e($adminBase) ?>posts/edit/?file=<?= e(urlencode(basename($p->filePath))) ?>"><?= e($p->title ?: $p->slug) ?></a></td>
-              <td><span class="badge badge--<?= e($p->status) ?>"><?= e($p->status) ?></span></td>
-              <td class="muted num"><?= e($p->dateModified()) ?></td>
-            </tr>
-          <?php endforeach; ?>
-        </table>
-      <?php endif; ?>
-    </div>
-    <?php endif; ?>
-
     <div class="card card--sub-title">
       <div class="card__head">
         <div>
           <h2 class="card__title"><?= e(t('Популярные страницы')) ?></h2>
+          <p class="muted"><?= e(t('Учитываются первые 500 адресов за день.')) ?></p>
           <p class="card__sub"><?= e(t('за')) ?> <?= e($statsMonthLabel) ?></p>
         </div>
       </div>

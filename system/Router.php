@@ -33,15 +33,20 @@ class Router
 
     public function dispatch(): void
     {
+        $uri = $this->getUri();
+        $segments = $this->parseSegments($uri);
+        // HTML должен проходить через CMS для актуального контента и учёта просмотров.
+        // Внутренний файловый кэш продолжает работать.
+        if ($this->cspApplies($segments)) {
+            Security::preventCaching();
+        }
+
         // Режим обслуживания: гостю — 503 и exit внутри handleMaintenance;
         // вошедшему админу метод просто возвращается, и обработка продолжается
         // как обычно (иначе у админа был бы пустой экран и лок-аут из настроек).
         if (!empty($this->config['maintenance_mode'])) {
             $this->handleMaintenance();
         }
-
-        $uri = $this->getUri();
-        $segments = $this->parseSegments($uri);
 
         if ($this->servePageCache($uri, $segments)) {
             return;
@@ -72,7 +77,7 @@ class Router
     {
         $first     = $segments[0] ?? '';
         $adminPath = (string)($this->config['admin_path'] ?? 'admin');
-        return !in_array($first, [$adminPath, 'media', 'rss.xml', 'sitemap.xml'], true);
+        return !str_ends_with((string)end($segments), '.xml') && !in_array($first, [$adminPath, 'media'], true);
     }
 
     /** Отправить Content-Security-Policy, собранный под конкретную страницу */
@@ -94,7 +99,7 @@ class Router
         // Служебные разделы не считаем
         $adminPath = (string)($this->config['admin_path'] ?? 'admin');
         $first = explode('/', trim($uri, '/'))[0] ?? '';
-        if (in_array($first, [$adminPath, 'media', 'preview', 'search', 'rss.xml', 'sitemap.xml'], true)) {
+        if (str_ends_with(rtrim($uri, '/'), '.xml') || in_array($first, [$adminPath, 'media', 'preview', 'search'], true)) {
             return;
         }
 
@@ -125,13 +130,11 @@ class Router
         $adminPath = $this->config['admin_path'] ?? 'admin';
         // Мимо кэша: админка, медиа, RSS/sitemap (свои заголовки), авторизованные
         if ($first === $adminPath || $first === 'media') return false;
-        if ($first === 'rss.xml' || $first === 'sitemap.xml') return false;
+        if ($first === '' && (string)($this->config['homepage'] ?? '') !== '') return false;
+        if (str_ends_with((string)end($segments), '.xml')) return false;
         // Предпросмотр и поиск зависят от query string, а ключ кэша — только путь
         if ($first === 'preview' || $first === 'search') return false;
         if (!empty($_COOKIE[session_name()])) return false;
-        // Пока есть отложенные посты, кэш неактуален по времени, а не по файлам
-        if ($this->cms->hasScheduled()) return false;
-
         $sig = $this->cms->contentSignature($this->theme->signatureDirs());
         // Ключ кэша учитывает язык интерфейса (кука deeno_lang), чтобы RU- и
         // EN-версии страницы не перезатирали друг друга в кэше.
@@ -205,7 +208,7 @@ class Router
             // Если в настройках выбрана статическая страница как главная — показываем её.
             // Лента постов при этом остаётся доступной на /page/1/, /page/2/…
             $home = (string)($this->config['homepage'] ?? '');
-            if ($home !== '' && ($hp = $this->cms->page($home)) !== null) {
+            if ($home !== '' && ($hp = $this->cms->page($home)) !== null && $this->isPubliclyVisible($hp)) {
                 $this->renderPage($hp);
                 return;
             }
@@ -225,8 +228,8 @@ class Router
 
         // 3. Теги
         if ($segments[0] === 'tag') {
-            $tag = $segments[1] ?? '';
-            $this->handleTag($tag);
+            $tag = rawurldecode($segments[1] ?? '');
+            $this->handleTag($tag, $this->pageArg($segments, 2));
             return;
         }
 
@@ -243,6 +246,10 @@ class Router
         }
 
         // 3b. Предпросмотр черновика по секретной ссылке (GET)
+        if ($segments[0] === 'preview' && $count === 2 && $segments[1] === 'shared' && isset($_GET['type'])) {
+            $this->handleSharedPreview();
+            return;
+        }
         if ($segments[0] === 'preview' && $count === 2) {
             $this->handlePreview($segments[1]);
             return;
@@ -347,6 +354,11 @@ class Router
     {
         $perPage = (int)($this->config['posts_per_page'] ?? 10);
         $all     = $this->cms->posts(0);
+        if (($this->config['theme'] ?? '') === 'deeno-docs') {
+            $groups = ContentManager::documentationGroups($all,
+                (string)($this->config['category_order'] ?? 'alpha'), (string)($this->config['article_order'] ?? 'manual'));
+            $all = array_merge([], ...array_values($groups));
+        }
         $total   = count($all);
 
         if ($page < 1 || ($page > 1 && ($page - 1) * $perPage >= $total)) {
@@ -357,20 +369,40 @@ class Router
         $posts = array_slice($all, ($page - 1) * $perPage, $perPage);
         $site  = $this->siteObject();
 
-        $this->theme->render('index', compact('posts', 'site', 'page', 'total', 'perPage')
+        $paginationUrl = $this->paginationUrl($site->url . '/', !empty($this->config['homepage']));
+        $this->theme->render('index', compact('posts', 'site', 'page', 'total', 'perPage', 'paginationUrl')
             + $this->commonVars());
     }
 
     private function handleSearch(): void
     {
-        $query   = trim((string)($_GET['q'] ?? ''));
-        $search  = new SearchManager($this->cms);
-        $posts   = $search->search($query);
-        $site    = $this->siteObject();
-
-        $this->theme->render('index', compact('posts', 'site') + [
+        $query = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+        $page = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($page === false || $page > intdiv(PHP_INT_MAX, 50)) {
+            $this->handle404();
+            return;
+        }
+        $perPage = 50;
+        $search = new SearchManager($this->cms, $this->cache);
+        $result = $search->page($query, ($page - 1) * $perPage, $perPage);
+        $posts = $result['posts'];
+        $total = $result['total'];
+        if ($page > 1 && !$posts) {
+            $this->handle404();
+            return;
+        }
+        $site = $this->siteObject();
+        $paginationUrl = fn(int $n): string => $site->url . '/search/?' . http_build_query(
+            ['q' => $query] + ($n > 1 ? ['page' => $n] : []), '', '&', PHP_QUERY_RFC3986
+        );
+        $this->theme->render('index', compact('posts', 'site', 'page', 'total', 'perPage', 'paginationUrl') + [
             'searchQuery' => $query,
         ] + $this->commonVars(['noindex' => true, 'title' => 'Поиск']));
+    }
+
+    private function paginationUrl(string $base, bool $explicitFirst = false): Closure
+    {
+        return fn(int $n): string => $n === 1 && !$explicitFirst ? $base : $base . 'page/' . $n . '/';
     }
 
     private function handleCategory(string $category, int $page): void
@@ -382,6 +414,9 @@ class Router
             $this->cms->posts(),
             fn(Post $p) => ($p->category !== '' ? $p->category : Post::DEFAULT_CATEGORY) === $category
         ));
+        if (($this->config['theme'] ?? '') === 'deeno-docs') {
+            $all = ContentManager::orderPostsBy($all, (string)($this->config['article_order'] ?? 'manual'));
+        }
         $total = count($all);
 
         // Категория существует, если есть посты ИЛИ явно заведены метаданные
@@ -404,10 +439,11 @@ class Router
 
         $categoryTitle       = $meta['title'];
         $categoryDescription = $meta['description'];
+        $paginationUrl = $this->paginationUrl($this->categoryUrl($category));
 
         $this->theme->render(
             'index',
-            compact('posts', 'site', 'category', 'categoryTitle', 'categoryDescription', 'page', 'total', 'perPage')
+            compact('posts', 'site', 'category', 'categoryTitle', 'categoryDescription', 'page', 'total', 'perPage', 'paginationUrl')
                 + $this->commonVars(['title' => $categoryTitle, 'description' => $categoryDescription])
         );
     }
@@ -426,7 +462,7 @@ class Router
         if ((new CategoryManager())->exists($slug)) {
             return true;
         }
-        foreach ($this->cms->posts() as $post) {
+        foreach ($this->cms->posts(0, ['status' => 'all']) as $post) {
             if (($post->category !== '' ? $post->category : Post::DEFAULT_CATEGORY) === $slug) {
                 return true;
             }
@@ -560,8 +596,9 @@ class Router
         $posts = array_slice($all, ($page - 1) * $perPage, $perPage);
         $site  = $this->siteObject();
         $author = ['username' => $username, 'name' => $authorName];
+        $paginationUrl = $this->paginationUrl($site->url . '/author/' . rawurlencode($username) . '/');
 
-        $this->theme->render('index', compact('posts', 'site', 'author', 'page', 'total', 'perPage')
+        $this->theme->render('index', compact('posts', 'site', 'author', 'page', 'total', 'perPage', 'paginationUrl')
             + $this->commonVars(['title' => $authorName]));
     }
 
@@ -589,24 +626,29 @@ class Router
             ? Lang::monthName($month, (string)($this->config['language'] ?? 'ru')) . ' ' . $year
             : (string)$year;
         $archive = ['year' => $year, 'month' => $month, 'title' => $title];
+        $paginationUrl = $this->paginationUrl($site->url . '/' . $year . '/' . ($month !== null ? sprintf('%02d', $month) . '/' : ''));
 
-        $this->theme->render('index', compact('posts', 'site', 'archive', 'page', 'total', 'perPage')
+        $this->theme->render('index', compact('posts', 'site', 'archive', 'page', 'total', 'perPage', 'paginationUrl')
             + $this->commonVars(['title' => $title]));
     }
 
-    private function handleTag(string $tag): void
+    private function handleTag(string $tag, int $page): void
     {
-        $posts = $this->cms->posts(0, ['tag' => $tag]);
+        $all = $this->cms->posts(0, ['tag' => $tag]);
+        $perPage = (int)($this->config['posts_per_page'] ?? 10);
+        $total = count($all);
 
         // Несуществующий тег — 404, а не пустой список
-        if ($tag === '' || empty($posts)) {
+        if ($tag === '' || $total === 0 || $page < 1 || ($page - 1) * $perPage >= $total) {
             $this->handle404();
             return;
         }
 
         $site  = $this->siteObject();
 
-        $this->theme->render('index', compact('posts', 'site', 'tag')
+        $posts = array_slice($all, ($page - 1) * $perPage, $perPage);
+        $paginationUrl = $this->paginationUrl($site->url . '/tag/' . rawurlencode($tag) . '/');
+        $this->theme->render('index', compact('posts', 'site', 'tag', 'page', 'total', 'perPage', 'paginationUrl')
             + $this->commonVars(['title' => $tag]));
     }
 
@@ -649,17 +691,17 @@ class Router
     {
         $site = $this->siteObject();
         $extra['editUrl'] = $extra['editUrl'] ?? $this->editUrlFor($post, 'post');
-        $this->theme->render($post->template ?: 'post', compact('post', 'site')
-            + $extra + $this->commonVars());
+        $this->theme->render($this->theme->contentTemplate($post->template, 'post'), compact('post', 'site')
+            + $extra + $this->commonVars(!empty($extra['isPreview']) ? ['noindex' => true, 'preview' => true] : []));
     }
 
     private function renderPage(Post $page, array $extra = []): void
     {
         $site = $this->siteObject();
-        $tpl  = $page->template ?: 'page';
+        $tpl = $this->theme->contentTemplate($page->template, 'page');
         $this->theme->render($tpl, ['post' => $page, 'page' => $page, 'site' => $site,
                 'editUrl' => $extra['editUrl'] ?? $this->editUrlFor($page, 'page')]
-            + $extra + $this->commonVars());
+            + $extra + $this->commonVars(!empty($extra['isPreview']) ? ['noindex' => true, 'preview' => true] : []));
     }
 
     private function handle404(): void
@@ -701,6 +743,7 @@ class Router
             $reorder = [
                 'url'            => '/' . $adminPath . '/reorder/',
                 'csrf'           => $this->frontSecurity->csrfToken(),
+                'version'        => $this->cms->structureVersionForView(),
                 'manualPosts'    => (string)($this->config['article_order'] ?? 'manual') === 'manual',
                 'manualSections' => (string)($this->config['category_order'] ?? 'alpha') === 'manual',
             ];
@@ -718,6 +761,29 @@ class Router
      * Предпросмотр поста любого статуса: /preview/<имя-файла-без-.md>/?token=...
      * Токен — HMAC от имени файла, ссылку выдаёт редактор в админке.
      */
+    private function handleSharedPreview(): void
+    {
+        header('X-Robots-Tag: noindex, nofollow');
+        Security::preventCaching();
+        header('Referrer-Policy: no-referrer');
+        $type = $_GET['type'] ?? '';
+        $file = $_GET['file'] ?? '';
+        $token = $_GET['token'] ?? '';
+        $raw = is_string($type) && is_string($file) && is_string($token)
+            ? MaterialDraft::shared($type, $file, $token) : null;
+        if ($raw === null) {
+            http_response_code(404);
+            $this->theme->render('404', ['site' => $this->siteObject()] + $this->commonVars(['noindex' => true, 'title' => '404']));
+            return;
+        }
+        $parsed = FrontmatterParser::parse($raw);
+        $dir = $type === 'page' ? $this->cms->pagesDir() : $this->cms->postsDir();
+        $post = $this->cms->makePost($parsed['meta'], $parsed['body'], $dir . $file);
+        $extra = ['isPreview' => true, 'editUrl' => ''];
+        if ($type === 'page') $this->renderPage($post, $extra);
+        else $this->renderPost($post, $extra);
+    }
+
     private function handlePreview(string $base): void
     {
         $token   = (string)($_GET['token'] ?? '');
@@ -758,43 +824,21 @@ class Router
         $role = (string)($user['role'] ?? 'author');
         $type = ($_POST['type'] ?? 'post') === 'page' ? 'page' : 'post';
 
-        $tags = array_values(array_filter(
-            array_map('trim', explode(',', (string)($_POST['tags'] ?? ''))),
-            fn($t) => $t !== ''
-        ));
-
-        $meta = [
-            'title'           => trim((string)($_POST['title'] ?? '')),
-            'slug'            => Slugger::make((string)($_POST['slug'] ?? '')) ?: 'preview',
-            'status'          => (string)($_POST['status'] ?? 'draft'),
-            'author'          => (string)($_POST['author'] ?? ($user['username'] ?? '')),
-            'category'        => Slugger::make((string)($_POST['category'] ?? '')),
-            'tags'            => $tags,
-            'cover'           => trim((string)($_POST['cover'] ?? '')),
-            'excerpt'         => trim((string)($_POST['excerpt'] ?? '')),
-            'template'        => trim((string)($_POST['template'] ?? '')),
-            'date'            => date('Y-m-d'),
-            'seo_title'       => trim((string)($_POST['seo_title'] ?? '')),
-            'seo_description' => trim((string)($_POST['seo_description'] ?? '')),
-            'seo_noindex'     => !empty($_POST['seo_noindex']),
-            'canonical'       => trim((string)($_POST['canonical'] ?? '')),
-            'og_title'        => trim((string)($_POST['og_title'] ?? '')),
-            'og_image'        => trim((string)($_POST['og_image'] ?? '')),
-            'og_description'  => trim((string)($_POST['og_description'] ?? '')),
-            // Санитизация как при сохранении: не-админам сырой HTML экранируется
-            'safe_html'       => $role !== 'admin',
-        ];
-        if ($type === 'page') {
-            $meta['show_in_menu'] = !empty($_POST['show_in_menu']);
-            $meta['position']     = (int)($_POST['position'] ?? 0);
+        if ($type === 'page' && !in_array($role, ['admin', 'editor'], true)) {
+            http_response_code(403);
+            return;
         }
-
-        // Тело передаём в конструктор напрямую — файл с диска НЕ читается.
-        $post = new Post($meta, (string)($_POST['content'] ?? ''), 'preview.md');
-        $post->siteUrl = rtrim((string)($this->config['site_url'] ?? ''), '/');
+        $title = trim((string)($_POST['title'] ?? ''));
+        $slug = Slugger::make(trim((string)($_POST['slug'] ?? '')) ?: $title) ?: 'preview';
+        if (!empty($this->config['demo_mode'])) $_POST['status'] = 'draft';
+        $meta = PostForm::metadata($type, $_POST, $user, $title, $slug);
+        $body = FrontmatterParser::parse(FrontmatterSerializer::serialize($meta, (string)($_POST['content'] ?? '')));
+        $filename = $type === 'page' ? $slug . '.md' : (basename((string)($_POST['file'] ?? '')) ?: 'preview.md');
+        $dir = $type === 'page' ? $this->cms->pagesDir() : $this->cms->postsDir();
+        $post = $this->cms->makePost($body['meta'], $body['body'], $dir . $filename);
 
         header('X-Robots-Tag: noindex, nofollow');
-        header('Cache-Control: no-store, private');
+        Security::preventCaching();
         $extra = ['isPreview' => true, 'editUrl' => ''];
         if ($type === 'page') {
             $this->renderPage($post, $extra);
@@ -836,12 +880,13 @@ class Router
         // иначе /media/../config.json отдал бы любой файл сайта
         if ($mediaDir === false || $path === false || !is_file($path)
             || !str_starts_with($path, $mediaDir . DIRECTORY_SEPARATOR)
-            || str_ends_with(strtolower($path), '.php')) {
+            || str_contains(substr($path, strlen($mediaDir)), '/.')
+            || preg_match('~[.](php|phtml|php[0-9]|phar|cgi|pl|py)([.]|$)~i', basename($path))) {
             $this->handle404();
             return;
         }
 
-        $mime = mime_content_type($path) ?: 'application/octet-stream';
+        $mime = function_exists('mime_content_type') ? (@mime_content_type($path) ?: 'application/octet-stream') : 'application/octet-stream';
         header('Content-Type: ' . $mime);
         header('Content-Length: ' . (string)filesize($path));
         readfile($path);

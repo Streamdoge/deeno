@@ -20,10 +20,11 @@ Options -Indexes
   # Отключаем чувствительные API браузера по умолчанию
   Header set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
   Header unset X-Powered-By
+  Header set Cache-Control "public, max-age=86400" env=DEENO_VERSIONED_ASSET
 </IfModule>
 
 # Запрет прямого доступа к .md и .json
-<FilesMatch "\.(md|json)$">
+<FilesMatch "(?i)[.](md|json|log|key|lock)$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>
@@ -36,6 +37,16 @@ Options -Indexes
 # Mod Rewrite
 RewriteEngine On
 RewriteBase /
+
+# Служебные каталоги закрыты, даже если FTP не перенёс вложенные .htaccess.
+RewriteRule ^(system|users|cache|content|backups|admin/views)(/|$) - [F,L,NC]
+RewriteRule (^|/)[.](?!well-known(/|$)) - [F,L,NC]
+RewriteRule ^media/.*[.](php|phtml|php[0-9]|phar|cgi|pl|py)([.]|$) - [F,L,NC]
+
+# Кэш только для существующих версионированных ресурсов.
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteCond %{QUERY_STRING} ^v=[0-9a-f]{12}$
+RewriteRule ^(admin/assets/|themes/[^/]+/assets/).*[.](css|js|woff2)$ - [E=DEENO_VERSIONED_ASSET:1]
 
 # Разрешить прямой доступ к файлам и папкам
 RewriteCond %{REQUEST_FILENAME} -f [OR]

@@ -20,7 +20,7 @@ class SitemapManager
             return;
         }
 
-        header('Content-Type: application/xml; charset=UTF-8');
+        if (!headers_sent()) header('Content-Type: application/xml; charset=UTF-8');
 
         $cache = new CacheManager($this->config);
         $sig   = 'sitemap:' . $this->cms->contentSignature();

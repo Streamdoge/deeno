@@ -22,7 +22,7 @@ if ($action === 'settings') {
     // даже админ приравнивается к обычной роли: настройки сайта скрыты и на
     // сервере не принимаются, личная карточка «Панель управления» остаётся.
     $isSiteAdmin = ($user['role'] ?? '') === 'admin' && !isDemoMode();
-    $settingsErr = '';
+    $settingsErr = (string)($_GET['error'] ?? '');
 
     if ($isPost) {
         if (!$security->verifyCsrf($_POST['csrf'] ?? null)) {
@@ -42,7 +42,9 @@ if ($action === 'settings') {
             if (in_array($uiTheme, ['light', 'dark'], true)) {
                 $me['admin_theme'] = $uiTheme;
             }
-            $users->save($me);
+            if (!$users->save($me)) {
+                adminRedirect($adminBase . 'settings/?error=' . urlencode(t('Не удалось сохранить настройки.')));
+            }
         }
 
         if (!$isSiteAdmin) {
@@ -55,7 +57,8 @@ if ($action === 'settings') {
         $dateFormats = ['d.m.Y', 'd.m.Y H:i', 'j.n.Y', 'Y-m-d', 'd/m/Y', 'm/d/Y'];
 
         // Главная: '' — лента постов; иначе slug существующей страницы
-        $pageSlugs = array_map(fn($p) => $p->slug, $cms->pages());
+        $publicPages = array_filter($cms->pages(), fn(Post $p) => $p->isPubliclyVisible());
+        $pageSlugs = array_map(fn($p) => $p->slug, $publicPages);
 
         $new    = [
             'site_title'          => trim((string)($_POST['site_title'] ?? '')),
@@ -105,14 +108,27 @@ if ($action === 'settings') {
             }
         }
 
+        $addressConflict = false;
+        $categories = new CategoryManager();
+        $usedCategories = array_map(fn(Post $p) => $p->category !== '' ? $p->category : Post::DEFAULT_CATEGORY,
+            $cms->posts(0, ['status' => 'all']));
+        foreach (['post_prefix', 'category_prefix'] as $prefixKey) {
+            $prefix = $new[$prefixKey];
+            if ($prefix !== '' && $prefix !== ContentManager::normalizePrefix($config[$prefixKey] ?? '')
+                && ($cms->page($prefix) !== null || $categories->exists($prefix) || in_array($prefix, $usedCategories, true))) {
+                $addressConflict = true;
+            }
+        }
+
         if ($new['site_title'] === '') {
             $settingsErr = t('Название сайта не может быть пустым.');
+        } elseif ($addressConflict) {
+            $settingsErr = t('Этот адрес уже занят или зарезервирован.');
         } elseif (!in_array($new['timezone'], timezone_identifiers_list(), true)) {
             $settingsErr = t('Неизвестная временная зона.');
         } else {
             // Сливаем с текущим конфигом: неизвестные ключи (smtp_* и др.) сохраняются
-            $merged = array_merge($config, $new);
-            if (!DataFile::writeMigrating(ROOT_DIR . '/config', $merged)) {
+            if (!DataFile::update(ROOT_DIR . '/config', fn(array $current) => array_merge($current, $new))) {
                 $settingsErr = t('Не удалось записать config.json (права на запись?).');
             } else {
                 activityLog('settings.saved');
@@ -126,8 +142,7 @@ if ($action === 'settings') {
         'title'         => t('Настройки'),
         'config'        => $config,
         'themes'        => $isSiteAdmin ? array_map('basename', glob(ROOT_DIR . '/themes/*', GLOB_ONLYDIR) ?: []) : [],
-        'pagesList'     => $isSiteAdmin ? $cms->pages() : [],
-        'mediaList'     => $isSiteAdmin ? (new MediaManager())->all() : [],
+        'pagesList'     => $isSiteAdmin ? array_values(array_filter($cms->pages(), fn(Post $p) => $p->isPubliclyVisible())) : [],
         'saved'         => isset($_GET['saved']),
         'settingsErr'   => $settingsErr,
         'isSiteAdmin'   => $isSiteAdmin,

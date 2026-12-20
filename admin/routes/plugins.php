@@ -26,16 +26,25 @@ if ($action === 'plugins') {
             csrfFail();
         }
         $name = (string)($_POST['name'] ?? '');
-        if (isset(PluginManager::all()[$name])) {
-            $enabled = PluginManager::enabled($config);
-            $enabled = in_array($name, $enabled, true)
-                ? array_values(array_diff($enabled, [$name]))
-                : array_merge($enabled, [$name]);
-            $config['plugins'] = $enabled;
-            DataFile::writeMigrating(ROOT_DIR . '/config', $config);
+        $package = PluginManager::all()[$name] ?? null;
+        if ($package !== null) {
+            if (!$package['valid'] && !in_array($name, PluginManager::enabled($config), true)) {
+                adminRedirect($adminBase . 'plugins/?error=' . urlencode(t('Некорректный манифест расширения.')));
+            }
+            $enabled = [];
+            if (!DataFile::update(ROOT_DIR . '/config', function (array $current) use ($name, &$enabled): array {
+                $enabled = array_values(array_filter((array)($current['plugins'] ?? []), 'is_string'));
+                $enabled = in_array($name, $enabled, true)
+                    ? array_values(array_diff($enabled, [$name]))
+                    : array_merge($enabled, [$name]);
+                $current['plugins'] = $enabled;
+                return $current;
+            })) {
+                adminRedirect($adminBase . 'plugins/?error=' . urlencode(t('Не удалось сохранить настройки.')));
+            }
             activityLog(in_array($name, $enabled, true) ? 'plugin.enabled' : 'plugin.disabled', $name);
         }
-        adminRedirect($adminBase . 'plugins/?saved=1');
+        adminRedirect($adminBase . 'plugins/?' . ($package !== null ? 'saved=1' : 'error=' . urlencode(t('Некорректный манифест расширения.'))));
     }
 
     // Установка из ZIP (POST + CSRF)
@@ -77,14 +86,18 @@ if ($action === 'plugins') {
             csrfFail();
         }
         $name = (string)($_POST['name'] ?? '');
-        $pluginInstaller->delete($name);
-        // Отключаем удалённый плагин, если он был включён
-        if (in_array($name, PluginManager::enabled($config), true)) {
-            $config['plugins'] = array_values(array_diff(PluginManager::enabled($config), [$name]));
-            DataFile::writeMigrating(ROOT_DIR . '/config', $config);
+        if (!isset(PluginManager::all()[$name])) {
+            adminRedirect($adminBase . 'plugins/?error=' . urlencode(t('Не удалось удалить плагин.')));
         }
-        // Сохранённые настройки удалённого плагина больше не нужны
-        PluginManager::forget($name);
+        if (!DataFile::update(ROOT_DIR . '/config', function (array $current) use ($name): array {
+            $current['plugins'] = array_values(array_diff((array)($current['plugins'] ?? []), [$name]));
+            return $current;
+        })) {
+            adminRedirect($adminBase . 'plugins/?error=' . urlencode(t('Не удалось сохранить настройки.')));
+        }
+        if (!$pluginInstaller->delete($name) || !PluginManager::forget($name)) {
+            adminRedirect($adminBase . 'plugins/?error=' . urlencode(t('Не удалось удалить плагин.')));
+        }
         activityLog('plugin.deleted', $name);
         adminRedirect($adminBase . 'plugins/?deleted=1');
     }

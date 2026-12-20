@@ -7,7 +7,7 @@ defined('FFC_ADMIN') or exit;
 ?>
 
 <?php if ($saved): ?>
-  <div class="alert alert--success" data-toast><?= e(t('Сохранено.')) ?></div>
+  <div class="alert alert--success" data-toast><?= e(t('Сохранено')) ?></div>
 <?php elseif ($deleted): ?>
   <div class="alert alert--success" data-toast><?= e(t('Пользователь удалён.')) ?></div>
 <?php elseif ($usersErr !== ''): ?>
@@ -37,7 +37,7 @@ defined('FFC_ADMIN') or exit;
         <td><span class="badge badge--<?= e((string)($item['role'] ?? '')) ?>"><?= e((string)($item['role'] ?? '')) ?></span></td>
         <td class="muted"><?= !empty($item['last_login']) ? e(date('d.m.Y H:i', strtotime((string)$item['last_login']))) : '—' ?></td>
         <td class="table__actions">
-          <button type="button" class="btn btn--small btn--secondary js-user-edit"
+          <button type="button" class="btn btn--small btn--secondary js-user-edit" aria-label="<?= e(t('Редактировать')) ?>"
                   data-username="<?= e($login) ?>"
                   data-display-name="<?= e((string)($item['display_name'] ?? '')) ?>"
                   data-email="<?= e((string)($item['email'] ?? '')) ?>"
@@ -45,7 +45,7 @@ defined('FFC_ADMIN') or exit;
                   data-active="<?= !empty($item['active']) ? '1' : '0' ?>"
                   data-self="<?= $login === $selfName ? '1' : '0' ?>"><?= icon('pen') ?></button>
           <?php if ($login !== $selfName): ?>
-            <button type="button" class="btn btn--small btn--danger js-user-delete"
+            <button type="button" class="btn btn--small btn--danger js-user-delete" aria-label="<?= e(t('Удалить')) ?>"
                     data-name="<?= e($login) ?>" data-title="<?= e($login) ?>"><?= icon('trash') ?></button>
           <?php endif; ?>
         </td>
@@ -60,6 +60,7 @@ defined('FFC_ADMIN') or exit;
     <h3 class="modal__title" id="user-edit-heading"><?= e(t('Новый пользователь')) ?></h3>
     <form method="post" action="<?= e($adminBase) ?>users/save/" id="user-edit-form">
       <?= $security->csrfField() ?>
+      <input type="hidden" name="original_username" value="">
       <label class="field">
         <span class="field__label"><?= e(t('Логин (латиница)')) ?></span>
         <input type="text" name="username" id="user-edit-username" required pattern="[a-zA-Z0-9_-]{1,64}">

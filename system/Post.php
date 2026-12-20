@@ -41,6 +41,7 @@ class Post
 
     /** Путь к исходному .md файлу */
     public string $filePath;
+    public bool $isPage;
 
     /** Базовый URL сайта (задаётся из ContentManager) */
     public string $siteUrl = '';
@@ -59,17 +60,19 @@ class Post
 
     /** Тело поста; null — ещё не загружено (посты из индекса кэша загружают тело лениво) */
     private ?string $body;
+    private ?int $wordCount = null;
 
     public function __construct(array $meta, ?string $body, string $filePath)
     {
         $this->filePath        = $filePath;
+        $this->isPage          = basename(dirname($filePath)) === 'pages';
         $this->body            = $body;
         $this->title           = (string)($meta['title'] ?? '');
         $this->slug            = (string)($meta['slug'] ?? '');
         $this->category        = (string)($meta['category'] ?? '');
         $this->status          = (string)($meta['status'] ?? 'draft');
         $this->author          = (string)($meta['author'] ?? '');
-        $this->tags            = (array)($meta['tags'] ?? []);
+        $this->tags            = array_map('strval', (array)($meta['tags'] ?? []));
         $this->relatedSlugs    = array_values(array_filter(
             array_map(fn($v) => trim((string)$v), (array)($meta['related'] ?? [])),
             fn(string $v) => $v !== ''
@@ -97,22 +100,34 @@ class Post
     }
 
     /** Исходный Markdown поста (ленивая загрузка с диска) */
-    public function rawBody(): string
+    public function rawBody(bool $cache = true): string
     {
         if ($this->body === null) {
             $raw = @file_get_contents($this->filePath);
-            $this->body = $raw === false ? '' : FrontmatterParser::parse($raw)['body'];
+            $body = $raw === false ? '' : FrontmatterParser::parse($raw, false)['body'];
+            if (!$cache) return $body;
+            $this->body = $body;
         }
         return $this->body;
     }
 
+    public function wordCount(): int
+    {
+        return $this->wordCount ??= (int)preg_match_all('/[\p{L}\p{N}]+/u', strip_tags($this->rawBody()));
+    }
+
+    public function readingMinutes(): int
+    {
+        return max(1, (int)ceil($this->wordCount() / 200));
+    }
+
     /** HTML содержимое поста */
-    public function content(): string
+    public function content(bool $includeReadingTime = true): string
     {
         // safe_html ставится при сохранении не-админом: сырой HTML экранируется
         $html = MarkdownParser::toHtml($this->rawBody(), $this->safeHtml);
         // Фильтр плагинов (см. PLUGINS.md): reading-time, lazy-images и т.п.
-        return (string)Hooks::filter('post.content', $html, ['post' => $this]);
+        return (string)Hooks::filter('post.content', $html, ['post' => $this, 'reading_time' => $includeReadingTime]);
     }
 
     /** HTML превью (до <!--more-->) */
@@ -144,6 +159,7 @@ class Post
     public function url(): string
     {
         $base = rtrim($this->siteUrl, '/');
+        if ($this->isPage) return $base . '/' . $this->slug . '/';
         $cat = $this->category !== '' ? $this->category : self::DEFAULT_CATEGORY;
         $prefix = $this->postPrefix !== '' ? $this->postPrefix . '/' : '';
         return $base . '/' . $prefix . $cat . '/' . $this->slug . '/';

@@ -7,7 +7,7 @@ declare(strict_types=1);
  * Запуск (путь к PHP на shared-хостингах обычно свой, см. панель хостинга):
  *   0 4 * * *  /usr/bin/php /home/user/site/system/cron.php
  *
- * Сейчас задача одна — автобэкап по расписанию из Настроек. Без крона он
+ * Автобэкап по расписанию и очистка устаревших HTML-копий. Без крона он
  * тоже работает: панель проверяет расписание при заходе на «Обзор». Крон
  * лучше тем, что не заставляет ждать человека и срабатывает, даже если в
  * панель месяц никто не заходил.
@@ -34,12 +34,16 @@ require_once ROOT_DIR . '/system/version.php';
 
 [$config] = DataFile::readWithLegacy(ROOT_DIR . '/config');
 if (!is_array($config) || $config === []) {
-    exit("deeno cron: config not found — is deeno installed?\n");
+    fwrite(STDERR, "deeno cron: config not found — is deeno installed?\n");
+    exit(1);
 }
 if (!empty($config['timezone'])) {
     date_default_timezone_set((string)$config['timezone']);
 }
 
+(new CacheManager($config))->pruneStalePages();
+TrashManager::prune();
+MaterialDraft::prune();
 $backups = new BackupManager($config);
 $result  = $backups->runScheduled();
 

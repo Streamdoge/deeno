@@ -16,28 +16,10 @@ defined('FFC_ADMIN') or exit;
 // ----------------------------------------------------------------
 
 if ($action === 'dashboard') {
-    $allPosts = $cms->posts(0, ['status' => 'all']);
-
-    // Author видит на дашборде только своё
-    if ($role === 'author') {
-        $me = (string)($user['username'] ?? '');
-        $allPosts = array_values(array_filter($allPosts, fn($p) => $p->author === $me));
-    }
-
-    $counters = [
-        'published' => count(array_filter($allPosts, fn($p) => in_array($p->status, ['published', 'sticky'], true))),
-        'drafts'    => count(array_filter($allPosts, fn($p) => $p->status === 'draft')),
-        'pages'     => count($cms->pages()),
-        'users'     => $users->count(),
-    ];
-    // «В работе» — черновики + отложенные (требуют внимания)
-    $inWork = $counters['drafts']
-        + count(array_filter($allPosts, fn($p) => $p->status === 'scheduled'));
-
-    // Последние 5 изменённых материалов
-    $recent = $allPosts;
-    usort($recent, fn($a, $b) => strtotime($b->dateModifiedRaw ?: '0') <=> strtotime($a->dateModifiedRaw ?: '0'));
-    $recent = array_slice($recent, 0, 5);
+    // Счётчики обзора не требуют создания и сортировки объектов постов.
+    $counts = $cms->postStatusCounts($role === 'author' ? (string)($user['username'] ?? '') : null);
+    $counters = ['published' => ($counts['published'] ?? 0) + ($counts['sticky'] ?? 0)];
+    $inWork = ($counts['draft'] ?? 0) + ($counts['scheduled'] ?? 0);
 
     // Чек-лист безопасности
     $checklist = [
@@ -104,7 +86,10 @@ if ($action === 'dashboard') {
         if ($b >= 1048576)    return number_format($b / 1048576, 1, '.', ' ') . ' ' . t('МБ');
         return number_format(max(0, $b) / 1024, 0, '.', ' ') . ' ' . t('КБ');
     };
-    $lastBackup = (new BackupManager($config))->all()[0]['mtime'] ?? null;
+    $backupManager = new BackupManager($config);
+    $allBackups = $backupManager->all();
+    $verifiedBackups = array_values(array_filter($allBackups, fn(array $b) => $b['verified']));
+    $lastBackup = $verifiedBackups[0]['mtime'] ?? null;
     $backupDays = $lastBackup !== null ? (int)floor((time() - (int)$lastBackup) / 86400) : null;
 
     // «Свободно на диске» убрано (2026-07-20): disk_free_space() показывает
@@ -119,7 +104,7 @@ if ($action === 'dashboard') {
         t('Занимает сайт')       => $fmtSize($dirSize(ROOT_DIR)),
         t('Медиатека')           => $fmtSize($dirSize(ROOT_DIR . '/media')),
         t('Кэш')                 => $fmtSize($dirSize(ROOT_DIR . '/cache')),
-        t('Бэкапы')              => $fmtSize($dirSize(ROOT_DIR . '/backups')),
+        t('Бэкапы')              => $fmtSize(array_sum(array_column($allBackups, 'size'))),
     ];
 
     adminRender('dashboard', $common + [
@@ -129,9 +114,11 @@ if ($action === 'dashboard') {
         'views7'     => $views7,
         'viewsTrend' => $viewsTrend,
         'backupDays' => $backupDays,
-        'recent'     => $recent,
+        'backupLastError' => $backupManager->lastError(),
+        'mailLastError' => ($user['role'] ?? '') === 'admin' ? Mailer::lastError() : '',
         'checklist'  => $checklist,
         'viewsTotal'      => $viewsTotal,
+        'statsError'      => $stats->hasError(),
         'viewsDaily'      => $viewsDaily,
         'topPages'        => $topPages,
         'uniqDaily'       => $uniqDaily,

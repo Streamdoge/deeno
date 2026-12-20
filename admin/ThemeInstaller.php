@@ -16,6 +16,24 @@ class ThemeInstaller extends ArchiveInstaller
     protected function manifestName(): string { return 'theme.json'; }
     protected function dirName(): string      { return 'themes'; }
 
+    protected function validPackage(string $dir): bool
+    {
+        if (!is_file($dir . '/assets/style.css') && !is_file($dir . '/style.css')) return false;
+        foreach (['index', 'post', 'page', '404'] as $template) {
+            if (!is_file($dir . '/' . $template . '.php')
+                && !is_file($this->baseDir . 'default/' . $template . '.php')) return false;
+        }
+        return true;
+    }
+
+    public function isValid(string $name): bool
+    {
+        if (!preg_match('/^[a-z0-9][a-z0-9_-]*$/', $name)) return false;
+        $dir = $this->baseDir . $name;
+        $meta = json_decode((string)@file_get_contents($dir . '/theme.json'), true);
+        return is_array($meta) && is_string($meta['name'] ?? null) && trim($meta['name']) !== '' && $this->validPackage($dir);
+    }
+
     protected function errNoManifest(): string
     {
         return Lang::t('В архиве нет theme.json — это не тема deeno.');
@@ -44,14 +62,16 @@ class ThemeInstaller extends ArchiveInstaller
             $name = basename($dir);
             $meta = [];
             if (is_file($dir . '/theme.json')) {
-                $meta = json_decode((string)@file_get_contents($dir . '/theme.json'), true) ?: [];
+                $decoded = json_decode((string)@file_get_contents($dir . '/theme.json'), true);
+                $meta = is_array($decoded) ? $decoded : [];
             }
             $themes[] = [
                 'dir'         => $name,
-                'name'        => (string)($meta['name'] ?? $name),
-                'version'     => (string)($meta['version'] ?? ''),
-                'author'      => (string)($meta['author'] ?? ''),
-                'description' => (string)($meta['description'] ?? ''),
+                'valid'       => $this->isValid($name),
+                'name'        => is_string($meta['name'] ?? null) ? $meta['name'] : $name,
+                'version'     => is_string($meta['version'] ?? null) ? $meta['version'] : '',
+                'author'      => is_string($meta['author'] ?? null) ? $meta['author'] : '',
+                'description' => is_string($meta['description'] ?? null) ? $meta['description'] : '',
                 'screenshot'  => is_file($dir . '/screenshot.png') ? '/themes/' . $name . '/screenshot.png' : '',
                 'active'      => $name === $activeName,
                 'isDefault'   => $name === ThemeManager::FALLBACK_THEME,

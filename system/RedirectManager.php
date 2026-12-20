@@ -26,35 +26,48 @@ class RedirectManager
         return is_string($target) ? $target : null;
     }
 
-    /** Добавить редирект old → new (с расплетением цепочек и защитой от циклов) */
+    /** Добавить редирект old → new (с расплетением цепочек и защитой от циклов). */
     public function add(string $old, string $new): void
     {
-        $old = $this->normalize($old);
-        $new = $this->normalize($new);
-        if ($old === $new) return;
+        $this->addMany([$old => $new]);
+    }
 
-        $map = $this->load();
-
-        // Все записи, ведущие на старый URL, перенаправляем сразу на новый
-        foreach ($map as $from => $to) {
-            if ($to === $old) {
-                $map[$from] = $new;
+    /** Применить пакет ссылок и вернуть прежнюю карту при отказе основной операции. */
+    public function addMany(array $changes, ?callable $commit = null): bool
+    {
+        if ($changes === []) return $commit === null || $commit();
+        $lock = @fopen($this->file . '.lock', 'c');
+        if ($lock === false) return false;
+        try {
+            if (!flock($lock, LOCK_EX)) return false;
+            $exists = is_file($this->file);
+            $raw = $exists ? @file_get_contents($this->file) : null;
+            if ($raw === false) return false;
+            $map = $exists ? json_decode($raw, true) : [];
+            if (!is_array($map)) return false;
+            foreach ($changes as $old => $new) {
+                $old = $this->normalize((string)$old);
+                $new = $this->normalize($new);
+                if ($old === $new) continue;
+                foreach ($map as $from => $to) {
+                    if ($to === $old) $map[$from] = $new;
+                }
+                $map[$old] = $new;
+                unset($map[$new]);
             }
-        }
-        $map[$old] = $new;
-        // Если новый URL сам был источником редиректа — убираем, иначе цикл
-        unset($map[$new]);
-
-        // Ограничение размера: выкидываем самые старые записи
-        if (count($map) > self::MAX_ENTRIES) {
             $map = array_slice($map, -self::MAX_ENTRIES, null, true);
+            $json = json_encode($map, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if ($json === false || !DataFile::writeText($this->file, $json)) return false;
+            if ($commit === null || $commit()) return true;
+            if ($exists) {
+                if (!DataFile::writeText($this->file, $raw)) error_log('deeno redirects: rollback failed');
+            } elseif (!@unlink($this->file)) {
+                error_log('deeno redirects: rollback failed');
+            }
+            return false;
+        } finally {
+            fclose($lock);
         }
-
-        @file_put_contents(
-            $this->file,
-            json_encode($map, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            LOCK_EX
-        );
     }
 
     // ----------------------------------------------------------------

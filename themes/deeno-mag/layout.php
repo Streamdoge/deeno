@@ -11,7 +11,7 @@ $menuCategories = [];
 foreach ($cms->posts() as $p) {
     $menuCategories[$p->category !== '' ? $p->category : Post::DEFAULT_CATEGORY] = true;
 }
-$menuCategories = array_keys($menuCategories);
+$menuCategories = array_map('strval', array_keys($menuCategories));
 sort($menuCategories);
 $categoryManager = new CategoryManager();
 
@@ -59,10 +59,7 @@ $trDict = [
 $tr = fn(string $s): string => $lang === 'en' ? ($trDict[$s] ?? $s) : $s;
 
 // Время чтения по сырому markdown (≈200 слов/мин), минимум 1.
-$readTime = function (Post $p): int {
-    $words = str_word_count(strip_tags($p->rawBody()));
-    return max(1, (int)round($words / 200));
-};
+$readTime = fn(Post $p): int => $p->readingMinutes();
 ?>
 <!DOCTYPE html>
 <html lang="<?= $e($lang) ?>">

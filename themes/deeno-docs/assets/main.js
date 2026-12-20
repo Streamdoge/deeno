@@ -114,11 +114,18 @@
     // по алфавиту или датам. Переносить статью в ДРУГОЙ раздел при этом можно.
     var manual = tree.getAttribute('data-reorder-manual') !== '0';
     var dragged = null;
+    var original = null;
+    var dropped = false;
+    var busy = false;
+    var version = tree.getAttribute('data-reorder-version');
     var fromItems = null;
 
     tree.querySelectorAll('.tree__section .tree__link').forEach(function (el) {
       el.setAttribute('draggable', 'true');
       el.addEventListener('dragstart', function (e) {
+        if (busy) { e.preventDefault(); return; }
+        original = snapshot();
+        dropped = false;
         dragged = el;
         fromItems = el.closest('.tree__items');
         el.classList.add('is-dragging');
@@ -128,7 +135,10 @@
       el.addEventListener('dragend', function () {
         el.classList.remove('is-dragging');
         hint(false);
-        if (dragged) { dragged = null; save(); }
+        if (!dragged) return;
+        dragged = null;
+        if (dropped) save();
+        else restore();
       });
     });
 
@@ -160,20 +170,72 @@
       tree.insertBefore(el, tree.firstChild);
     }
 
-    function save() {
-      var sections = [];
-      tree.querySelectorAll('.tree__section').forEach(function (sec) {
-        var posts = [];
-        sec.querySelectorAll('.tree__link').forEach(function (a) { if (a.dataset.file) posts.push(a.dataset.file); });
-        sections.push({ category: sec.getAttribute('data-category') || '', posts: posts });
+    tree.addEventListener('drop', function (e) {
+      if (!dragged) return;
+      var list = e.target.closest('.tree__items');
+      if (!list || (!manual && list === fromItems)) return;
+      e.preventDefault();
+      dropped = true;
+    });
+
+    function snapshot() {
+      return Array.prototype.map.call(tree.querySelectorAll('.tree__section'), function (sec) {
+        return { category: sec.getAttribute('data-category') || '', list: sec.querySelector('.tree__items'),
+          nodes: Array.prototype.slice.call(sec.querySelectorAll('.tree__link')).filter(function (node) { return !!node.dataset.file; }) };
       });
+    }
+
+    function restore() {
+      if (!original) return;
+      original.forEach(function (sec) { sec.nodes.forEach(function (node) { sec.list.appendChild(node); }); });
+      original = null;
+    }
+
+    function save() {
+      var previous = {};
+      original.forEach(function (sec) {
+        sec.nodes.forEach(function (node, i) { previous[node.dataset.file] = [sec.category, i]; });
+      });
+      var sections = [];
+      snapshot().forEach(function (sec, sectionIndex) {
+        var before = original[sectionIndex].nodes;
+        if (before.length === sec.nodes.length && before.every(function (node, i) { return node === sec.nodes[i]; })) return;
+        var posts = [];
+        sec.nodes.forEach(function (node, i) {
+          var old = previous[node.dataset.file];
+          if (old && (old[0] !== sec.category || (manual && Number(node.dataset.position) !== i))) {
+            posts.push({file: node.dataset.file, position: i});
+          }
+        });
+        if (posts.length) sections.push({category: sec.category, posts: posts});
+      });
+      if (!sections.length) { original = null; return; }
+      busy = true;
       var body = new URLSearchParams();
       body.set('csrf', csrf);
-      body.set('data', JSON.stringify({ sections: sections }));
+      body.set('data', JSON.stringify({ version: version, sections: sections }));
       fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString(), credentials: 'same-origin' })
         .then(function (r) { return r.json(); })
-        .then(function (d) { flash(d && d.ok); })
-        .catch(function () { flash(false); });
+        .then(function (d) {
+          if (!d || !d.ok) throw new Error('conflict');
+          version = d.version;
+          if (manual) {
+            var positions = {};
+            sections.forEach(function (sec) { sec.posts.forEach(function (post) { positions[post.file] = post.position; }); });
+            snapshot().forEach(function (sec) { sec.nodes.forEach(function (node) {
+              if (Object.prototype.hasOwnProperty.call(positions, node.dataset.file)) node.dataset.position = positions[node.dataset.file];
+            }); });
+          }
+          original = null;
+          busy = false;
+          flash(true);
+          location.reload();
+        })
+        .catch(function () {
+          restore();
+          busy = false;
+          flash(false);
+        });
     }
 
     function flash(ok) {

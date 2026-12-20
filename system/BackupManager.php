@@ -2,17 +2,16 @@
 declare(strict_types=1);
 
 /**
- * ZIP-бэкапы сайта: content/ + media/ + users/ + themes/ + config.php + данные system/.
- * Не включаются: cache/ (пересобирается сам), backups/ (рекурсия), код CMS в system/.
+ * Полный ZIP-снимок работающего сайта, включая код и статистику.
+ * Временные файлы, активные сессии, пересобираемый кэш и архивы исключаются.
  */
 class BackupManager
 {
-    private const INCLUDE_DIRS  = ['content', 'media', 'users', 'themes'];
+    private const INCLUDE_DIRS  = ['content', 'media', 'users', 'themes', 'plugins', 'system', 'admin'];
+    private const MANIFEST = 'deeno-backup-manifest.json';
     private const INCLUDE_FILES = [
-        'config.php', 'config.json',
-        'system/categories.php',  // метаданные категорий (Название/Описание)
-        'system/redirects.json',  // 301-редиректы при смене slug/категории
-        'system/plugin-data.php', // сохранённые настройки плагинов
+        'config.php', 'config.json', 'index.php', 'install.php', '.htaccess',
+        'nginx.conf.example', 'composer.json', 'config.sample.json', 'LICENSE',
     ];
 
     /** Расписание автобэкапа: ключ настройки => интервал в секундах */
@@ -46,6 +45,12 @@ class BackupManager
         return $this->backupsDir;
     }
 
+    /** Legacy ZIP files in the website directory may be served by a front-end web server. */
+    public function hasLegacyArchives(): bool
+    {
+        return (glob($this->legacyDir . '*.zip') ?: []) !== [];
+    }
+
     /** Хранилище вне сайта? (в админке подсказываем, что так безопаснее) */
     public function isOutsideWebRoot(): bool
     {
@@ -68,8 +73,14 @@ class BackupManager
     {
         foreach ($this->candidates($config) as $dir) {
             $dir = rtrim($dir, '/') . '/';
-            // Кандидат внутри сайта — значит в вебе, не подходит
-            if (str_starts_with($dir, $this->root)) continue;
+            $resolved = realpath($dir);
+            if ($resolved === false) {
+                $parent = realpath(dirname(rtrim($dir, '/')));
+                if ($parent === false) continue;
+                $resolved = $parent . '/' . basename(rtrim($dir, '/'));
+            }
+            $webRoot = rtrim((string)(realpath($this->root) ?: $this->root), '/') . '/';
+            if (str_starts_with(rtrim($resolved, '/') . '/', $webRoot)) continue;
             // Каталог НЕ создаём: конструктор вызывается на каждой странице
             // админки (виджет «Последний бэкап»), и пустая папка появлялась бы
             // в домашнем каталоге даже у тех, кто бэкапы ни разу не делал.
@@ -132,8 +143,21 @@ class BackupManager
      */
     public function create(): array
     {
+        if (!SiteLock::acquire()) return $this->recordResult(['error' => 'Не удалось заблокировать данные сайта.']);
+        try {
+            return $this->recordResult($this->createLocked());
+        } finally {
+            SiteLock::release();
+        }
+    }
+
+    private function createLocked(): array
+    {
         if (!class_exists('ZipArchive')) {
             return ['error' => 'Расширение PHP zip не установлено на сервере.'];
+        }
+        if (!$this->isOutsideWebRoot()) {
+            return ['error' => 'Нет безопасного каталога бэкапов вне корня сайта.'];
         }
         // Каталог создаётся здесь, а не в конструкторе: пустая папка не должна
         // появляться у тех, кто бэкапы не делает (см. resolveDir).
@@ -150,23 +174,77 @@ class BackupManager
         $name = 'backup-' . date('Y-m-d-His') . '-' . bin2hex(random_bytes(6)) . '.zip';
         $path = $this->backupsDir . $name;
 
+        $tmp = $path . '.tmp';
         $zip = new ZipArchive();
-        if ($zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+        if ($zip->open($tmp, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
             return ['error' => 'Не удалось создать ZIP-файл.'];
         }
 
-        foreach (self::INCLUDE_FILES as $file) {
-            if (is_file($this->root . $file)) {
-                $zip->addFile($this->root . $file, $file);
+        try {
+            [$actualConfig] = DataFile::readWithLegacy($this->root . 'config');
+            if ($actualConfig === null) throw new RuntimeException('Конфигурация повреждена или отсутствует.');
+            $files = [];
+            foreach (self::INCLUDE_FILES as $file) {
+                if (is_file($this->root . $file)) $this->addFile($zip, $this->root . $file, $file, $files);
             }
+            if (!isset($files['config.php']) && !isset($files['config.json'])) {
+                throw new RuntimeException('Конфигурация отсутствует.');
+            }
+
+            foreach (self::INCLUDE_DIRS as $dir) {
+                $this->addDir($zip, $this->root . $dir, $dir, $files);
+            }
+            $this->addStats($zip, $files);
+            if (!empty($actualConfig['installed'])) {
+                $required = ['index.php', 'admin/index.php', 'system/Router.php', 'system/version.php',
+                    'themes/default/index.php', 'themes/' . ($actualConfig['theme'] ?? 'default') . '/theme.json'];
+                foreach ((array)($actualConfig['plugins'] ?? []) as $plugin) {
+                    $required[] = 'plugins/' . $plugin . '/plugin.json';
+                    $required[] = 'plugins/' . $plugin . '/plugin.php';
+                }
+                foreach ($required as $requiredFile) {
+                    if (!array_key_exists($requiredFile, $files)) {
+                        throw new RuntimeException('Отсутствует обязательный файл сайта: ' . $requiredFile);
+                    }
+                }
+            }
+
+            $manifest = json_encode(['version' => 2, 'build' => defined('DEENO_VERSION') ? DEENO_VERSION : '',
+                'files' => $files], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            if (!$zip->addFromString(self::MANIFEST, $manifest)) {
+                throw new RuntimeException('Не удалось добавить манифест.');
+            }
+
+            if (!$zip->close()) {
+                throw new RuntimeException('Не удалось записать ZIP.');
+            }
+            if (!$this->verifyArchive($tmp, true)) {
+                throw new RuntimeException('Не удалось проверить ZIP.');
+            }
+            if (!@chmod($tmp, 0600) || !@rename($tmp, $path)) {
+                throw new RuntimeException('Не удалось сохранить ZIP.');
+            }
+        } catch (Throwable $e) {
+            unset($zip, $check);
+            @unlink($tmp);
+            error_log('deeno backup: ' . $e->getMessage());
+            return ['error' => 'Не удалось создать полный ZIP-архив.'];
         }
 
-        foreach (self::INCLUDE_DIRS as $dir) {
-            $this->addDir($zip, $this->root . $dir, $dir);
-        }
+        $this->prune($name);
+        return ['file' => $name];
+    }
 
-        $zip->close();
-        return is_file($path) ? ['file' => $name] : ['error' => 'ZIP не был записан.'];
+    private function recordResult(array $result): array
+    {
+        DataFile::write($this->root . 'system/logs/backup-status.php', $result + ['time' => time()]);
+        return $result;
+    }
+
+    public function lastError(): string
+    {
+        $status = DataFile::read($this->root . 'system/logs/backup-status.php');
+        return (string)($status['error'] ?? '');
     }
 
     // ----------------------------------------------------------------
@@ -198,8 +276,12 @@ class BackupManager
         if ($interval === 0) {
             return false;
         }
-        $all = $this->all();
-        $last = $all === [] ? 0 : (int)$all[0]['mtime'];
+        $last = 0;
+        foreach ($this->all() as $item) {
+            if (empty($item['verified'])) continue;
+            $last = (int)$item['mtime'];
+            break;
+        }
         return time() - $last >= $interval;
     }
 
@@ -220,12 +302,12 @@ class BackupManager
             return ['skipped' => true];
         }
         if (!is_dir($this->backupsDir) && !@mkdir($this->backupsDir, 0700, true)) {
-            return ['error' => 'Нет прав на запись в каталог бэкапов.'];
+            return $this->recordResult(['error' => 'Нет прав на запись в каталог бэкапов.']);
         }
         $lock = $this->backupsDir . '.auto.lock';
         $fh   = @fopen($lock, 'c');
         if ($fh === false) {
-            return ['error' => 'Нет прав на запись в каталог бэкапов.'];
+            return $this->recordResult(['error' => 'Нет прав на запись в каталог бэкапов.']);
         }
         if (!flock($fh, LOCK_EX | LOCK_NB)) {
             fclose($fh);
@@ -242,9 +324,6 @@ class BackupManager
         flock($fh, LOCK_UN);
         fclose($fh);
 
-        if (isset($result['file'])) {
-            $this->prune();
-        }
         return $result;
     }
 
@@ -255,13 +334,21 @@ class BackupManager
      *
      * @return int сколько файлов удалено
      */
-    public function prune(): int
+    public function prune(string $justCreated = ''): int
     {
         $keep = $this->keep();
         if ($keep === 0) {
             return 0;
         }
-        $all = $this->all();          // новые сверху
+        $all = array_values(array_filter($this->all(), fn(array $item) => $item['verified']));
+        if ($justCreated !== '') {
+            foreach ($all as $index => $item) {
+                if ($item['name'] !== $justCreated) continue;
+                array_splice($all, $index, 1);
+                array_unshift($all, $item);
+                break;
+            }
+        }
         $extra = array_slice($all, $keep);
         $removed = 0;
         foreach ($extra as $item) {
@@ -290,6 +377,7 @@ class BackupManager
                     'name'  => $name,
                     'size'  => (int)@filesize($path),
                     'mtime' => (int)@filemtime($path),
+                    'verified' => $this->verifyArchive($path),
                 ];
             }
         }
@@ -324,23 +412,112 @@ class BackupManager
 
     // ----------------------------------------------------------------
 
-    private function addDir(ZipArchive $zip, string $dir, string $local): void
+    private function addDir(ZipArchive $zip, string $dir, string $local, array &$files): void
     {
         if (!is_dir($dir)) return;
 
+        $entries = new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS);
+        $entries = new RecursiveCallbackFilterIterator($entries, function (SplFileInfo $entry) use ($local): bool {
+            return !($local === 'system' && $entry->getPathname() === $this->root . 'system/sessions');
+        });
         $items = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
+            $entries,
             RecursiveIteratorIterator::SELF_FIRST
         );
 
         foreach ($items as $item) {
             /** @var SplFileInfo $item */
             $rel = $local . '/' . substr($item->getPathname(), strlen($dir) + 1);
+            if ($item->isLink()) throw new RuntimeException('Символьная ссылка в данных резервного копирования.');
             if ($item->isDir()) {
-                $zip->addEmptyDir($rel);
+                if (!$zip->addEmptyDir($rel)) throw new RuntimeException('Не удалось добавить каталог в ZIP.');
             } else {
-                $zip->addFile($item->getPathname(), $rel);
+                if (str_ends_with($rel, '.lock') || str_ends_with($rel, '.tmp')) continue;
+                $this->addFile($zip, $item->getPathname(), $rel, $files);
             }
+        }
+    }
+
+    private function addFile(ZipArchive $zip, string $path, string $name, array &$files): void
+    {
+        // Долговременные токены входа — тоже сеансы, их нельзя восстановить из старой копии.
+        if (preg_match('~^users/[a-zA-Z0-9_-]+\.(php|json)$~', $name, $match)) {
+            $user = DataFile::read($path);
+            if ($user === null) throw new RuntimeException('Не удалось прочитать профиль пользователя.');
+            if (isset($user['remember'])) $user['remember'] = [];
+            $data = DataFile::encode($user, $match[1] === 'php');
+            if ($data === null || !$zip->addFromString($name, $data)) {
+                throw new RuntimeException('Не удалось добавить профиль пользователя в ZIP.');
+            }
+            $files[$name] = hash('sha256', $data);
+            return;
+        }
+        if (str_starts_with($name, 'system/logs/') || str_starts_with($name, 'cache/stats')
+            || str_starts_with($name, 'system/security-data')) {
+            $data = @file_get_contents($path);
+            if ($data === false || !$zip->addFromString($name, $data)) {
+                throw new RuntimeException('Не удалось прочитать файл для ZIP.');
+            }
+            $files[$name] = hash('sha256', $data);
+            return;
+        }
+        $hash = @hash_file('sha256', $path);
+        if ($hash === false || !$zip->addFile($path, $name)) {
+            throw new RuntimeException('Не удалось прочитать файл для ZIP.');
+        }
+        $files[$name] = $hash;
+    }
+
+    private function addStats(ZipArchive $zip, array &$files): void
+    {
+        $cache = $this->root . 'cache/';
+        if (!is_dir($cache)) return;
+        $lock = @fopen($cache . 'stats.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            if ($lock !== false) fclose($lock);
+            throw new RuntimeException('Не удалось заблокировать статистику.');
+        }
+        try {
+            $names = array_merge(['stats.php', 'stats.json', 'stats-raw.log'], array_map('basename', glob($cache . 'stats-raw.log.*.merging') ?: []));
+            foreach ($names as $name) {
+                if (is_file($cache . $name)) $this->addFile($zip, $cache . $name, 'cache/' . $name, $files);
+            }
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /** Проверяем состав; при создании дополнительно читаем каждую запись и сверяем хеш. */
+    public function verifyArchive(string $path, bool $full = false): bool
+    {
+        if (!class_exists('ZipArchive') || !is_file($path) || (int)@filesize($path) === 0) return false;
+        $zip = new ZipArchive();
+        if ($zip->open($path, ZipArchive::CHECKCONS) !== true) return false;
+        try {
+            $manifest = json_decode((string)$zip->getFromName(self::MANIFEST), true);
+            $files = $manifest['files'] ?? null;
+            if (($manifest['version'] ?? null) !== 2 || !is_array($files)
+                || (!isset($files['config.php']) && !isset($files['config.json']))) return false;
+            foreach ($files as $name => $hash) {
+                if (!is_string($hash) || preg_match('/^[a-f0-9]{64}$/', $hash) !== 1
+                    || $zip->locateName((string)$name) === false) return false;
+                if (!$full) continue;
+                $stream = $zip->getStream((string)$name);
+                if ($stream === false) return false;
+                $context = hash_init('sha256');
+                hash_update_stream($context, $stream);
+                fclose($stream);
+                if (!hash_equals($hash, hash_final($context))) return false;
+            }
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $name = $zip->getNameIndex($i);
+                if ($name === false) return false;
+                if ($name !== self::MANIFEST && !str_ends_with($name, '/') && !array_key_exists($name, $files)) return false;
+            }
+            return true;
+        } finally {
+            $zip->close();
         }
     }
 }

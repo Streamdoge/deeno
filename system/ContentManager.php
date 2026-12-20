@@ -19,7 +19,10 @@ class ContentManager
 
     /** Мемоизация в рамках запроса: посты загружаются с диска один раз */
     private ?array $allPosts = null;
+    private ?array $postIndex = null;
+    private ?string $postsSignature = null;
     private ?array $allPages = null;
+    private ?string $loadedStructureVersion = null;
 
     public function __construct(array $config, ?CacheManager $cache = null)
     {
@@ -66,6 +69,37 @@ class ContentManager
         return $prefix;
     }
 
+    /** Адрес записи сравниваем по реальной рубрике, включая старое поле без рубрики. */
+    public function postAddressTaken(string $category, string $slug, string $except = ''): bool
+    {
+        $category = $category !== '' ? $category : Post::DEFAULT_CATEGORY;
+        // Проверка перед записью читает фактические файлы и останавливается на коллизии.
+        $files = glob($this->postsDir . '*.md');
+        if ($files === false || (is_dir($this->postsDir) && !is_readable($this->postsDir))) return true;
+        foreach ($files as $file) {
+            if (basename($file) === $except) continue;
+            $raw = @file_get_contents($file);
+            if ($raw === false) return true;
+            $meta = FrontmatterParser::parse($raw)['meta'];
+            $other = (string)($meta['category'] ?? '');
+            if ($other === '') $other = Post::DEFAULT_CATEGORY;
+            $otherSlug = (string)($meta['slug'] ?? '');
+            if ($otherSlug === '') $otherSlug = self::slugFromFilename($file);
+            if ($other === $category && $otherSlug === $slug) return true;
+        }
+        return false;
+    }
+
+    /** Служебные адреса не могут быть адресами новых страниц и рубрик. */
+    public static function reservedSegment(string $slug, array $config, bool $isCategory = false): bool
+    {
+        if ($isCategory && $slug === Post::DEFAULT_CATEGORY) return false;
+        return in_array($slug, self::RESERVED_PREFIXES, true)
+            || $slug === ($config['admin_path'] ?? 'admin')
+            || $slug === self::normalizePrefix($config['post_prefix'] ?? '')
+            || $slug === self::normalizePrefix($config['category_prefix'] ?? '');
+    }
+
     /**
      * Вернуть посты. Фильтры: category, tag, author, status, year, month.
      * По умолчанию только published + sticky.
@@ -83,8 +117,8 @@ class ContentManager
         }
 
         if (isset($filters['category'])) {
-            $cat = $filters['category'];
-            $posts = array_filter($posts, fn(Post $p) => $p->category === $cat);
+            $cat = $filters['category'] !== '' ? $filters['category'] : Post::DEFAULT_CATEGORY;
+            $posts = array_filter($posts, fn(Post $p) => ($p->category !== '' ? $p->category : Post::DEFAULT_CATEGORY) === $cat);
         }
         if (isset($filters['tag'])) {
             $tag = $filters['tag'];
@@ -113,6 +147,36 @@ class ContentManager
         }
 
         return $posts;
+    }
+
+    /** Количество записей по рубрикам из метаданных, включая все статусы. */
+    public function adminPostCounts(?string $author = null): array
+    {
+        $counts = [];
+        $index = $this->loadPostIndex();
+        $this->loadedStructureVersion ??= $this->structureVersion($this->postsSignature);
+        foreach ($index as $item) {
+            $meta = $item['meta'];
+            if ($author !== null && (string)($meta['author'] ?? '') !== $author) continue;
+            $category = (string)($meta['category'] ?? '');
+            if ($category === '') $category = Post::DEFAULT_CATEGORY;
+            $counts[$category] = ($counts[$category] ?? 0) + 1;
+        }
+        return $counts;
+    }
+
+    /** Счётчики статусов с учётом наступивших сроков публикации. */
+    public function postStatusCounts(?string $author = null): array
+    {
+        $counts = [];
+        foreach ($this->loadPostIndex() as $item) {
+            $meta = $item['meta'];
+            if ($author !== null && (string)($meta['author'] ?? '') !== $author) continue;
+            $status = self::effectiveStatus((string)($meta['status'] ?? 'draft'),
+                isset($meta['scheduled_date']) ? (string)$meta['scheduled_date'] : null);
+            $counts[$status] = ($counts[$status] ?? 0) + 1;
+        }
+        return $counts;
     }
 
     /**
@@ -159,7 +223,7 @@ class ContentManager
 
         $pages = [];
         foreach (glob($this->pagesDir . '*.md') ?: [] as $file) {
-            $post = $this->loadFile($file);
+            $post = $this->loadFile($file, false);
             if ($post !== null) {
                 $pages[] = $post;
             }
@@ -199,6 +263,20 @@ class ContentManager
         return array_values($posts);
     }
 
+    /** Группы документации в порядке, заданном настройками сайта. */
+    public static function documentationGroups(array $posts, string $categoryOrder, string $articleOrder): array
+    {
+        $groups = [];
+        foreach ($posts as $post) {
+            $groups[$post->category !== '' ? $post->category : Post::DEFAULT_CATEGORY][] = $post;
+        }
+        $ordered = [];
+        foreach ((new CategoryManager())->ordered(array_keys($groups), $categoryOrder) as $slug) {
+            $ordered[$slug] = self::orderPostsBy($groups[$slug], $articleOrder);
+        }
+        return $ordered;
+    }
+
     /**
      * Все теги с количеством постов.
      */
@@ -221,7 +299,7 @@ class ContentManager
     {
         $counts = [];
         foreach ($this->posts() as $post) {
-            $cat = $post->category ?: Post::DEFAULT_CATEGORY;
+            $cat = $post->category !== '' ? $post->category : Post::DEFAULT_CATEGORY;
             $counts[$cat] = ($counts[$cat] ?? 0) + 1;
         }
         arsort($counts);
@@ -240,13 +318,20 @@ class ContentManager
         // Слаг, который никуда не ведёт (пост удалили, сняли с публикации),
         // просто пропускается — блок в теме не должен ломаться из-за этого.
         $picked = [];
+        $byFile = [];
         $bySlug = [];
         foreach ($all as $post) {
-            $bySlug[$post->slug] = $post;
+            $byFile[basename($post->filePath)] = $post;
+            if (array_key_exists($post->slug, $bySlug)) {
+                $bySlug[$post->slug] = null; // старый slug неоднозначен
+            } else {
+                $bySlug[$post->slug] = $post;
+            }
         }
-        foreach ($current->relatedSlugs as $slug) {
-            if ($slug !== $current->slug && isset($bySlug[$slug]) && !isset($picked[$slug])) {
-                $picked[$slug] = $bySlug[$slug];
+        foreach ($current->relatedSlugs as $key) {
+            $candidate = $byFile[$key] ?? $bySlug[$key] ?? null;
+            if ($candidate !== null && $candidate->filePath !== $current->filePath) {
+                $picked[$candidate->filePath] = $candidate;
             }
         }
         if (count($picked) >= $limit) {
@@ -256,7 +341,7 @@ class ContentManager
         // Остаток добираем по общим тегам, как и раньше
         $scored = [];
         foreach ($all as $post) {
-            if ($post->slug === $current->slug || isset($picked[$post->slug])) continue;
+            if ($post->filePath === $current->filePath || isset($picked[$post->filePath])) continue;
             $common = count(array_intersect($post->tags, $current->tags));
             if ($common > 0) {
                 $scored[] = ['post' => $post, 'score' => $common];
@@ -281,7 +366,7 @@ class ContentManager
 
         $post = $this->loadFile($file);
         if ($post !== null) {
-            $this->checkScheduled($post);
+            $post->status = self::effectiveStatus($post->status, $post->scheduledDate);
         }
         return $post;
     }
@@ -303,9 +388,13 @@ class ContentManager
         }
         $path = $this->postsDir . $filename;
         if (!is_file($path)) return false;
-        $parsed = FrontmatterParser::parse((string)file_get_contents($path));
+        $raw = @file_get_contents($path);
+        if ($raw === false) return false;
+        $parsed = FrontmatterParser::parse($raw);
         $meta   = array_merge($parsed['meta'], $changes);
-        return @file_put_contents($path, FrontmatterSerializer::serialize($meta, $parsed['body']), LOCK_EX) !== false;
+        $ok = DataFile::writeText($path, FrontmatterSerializer::serialize($meta, $parsed['body']));
+        if ($ok) $this->invalidatePosts();
+        return $ok;
     }
 
     /** Каталог статичных страниц (для записи из админки) */
@@ -344,11 +433,16 @@ class ContentManager
         if (!is_file($path)) return false;
 
         $ok = @unlink($path);
-        if ($ok) {
-            // Сбросить мемоизацию — список постов изменился
-            $this->allPosts = null;
-        }
+        if ($ok) $this->invalidatePosts();
         return $ok;
+    }
+
+    private function invalidatePosts(): void
+    {
+        $this->allPosts = null;
+        $this->postIndex = null;
+        $this->postsSignature = null;
+        $this->loadedStructureVersion = null;
     }
 
     // ----------------------------------------------------------------
@@ -363,90 +457,137 @@ class ContentManager
     private function loadAllPosts(): array
     {
         if ($this->allPosts !== null) return $this->allPosts;
-        if (!is_dir($this->postsDir)) return $this->allPosts = [];
-
-        $files = glob($this->postsDir . '*.md') ?: [];
-        $sig   = $this->filesSignature($files);
-
-        $index = $this->cache?->get('posts-index', $sig);
-        if (!is_array($index)) {
-            $index = $this->buildIndex($files);
-            $this->cache?->set('posts-index', $sig, $index);
-        }
+        $index = $this->loadPostIndex();
+        $this->loadedStructureVersion ??= $this->structureVersion($this->postsSignature);
 
         $posts = [];
         foreach ($index as $item) {
-            $post = new Post($item['meta'], null, $item['file']);
-            $post->siteUrl = $this->siteUrl;
-            $post->dateFormat = $this->dateFormat;
-            $post->postPrefix = $this->postPrefix;
-            $post->categoryPrefix = $this->categoryPrefix;
+            $post = $this->makePost($item['meta'], null, $item['file']);
             // Проверка отложенной публикации
-            $this->checkScheduled($post);
+            $post->status = self::effectiveStatus($post->status, $post->scheduledDate);
             $posts[] = $post;
         }
         return $this->allPosts = $posts;
     }
 
-    /** Распарсить frontmatter всех файлов и собрать индекс метаданных */
-    private function buildIndex(array $files): array
+    private function loadPostIndex(): array
     {
+        if ($this->postIndex !== null) return $this->postIndex;
+
+        $files = glob($this->postsDir . '*.md') ?: [];
+        sort($files, SORT_STRING);
+        // На Windows ctime означает время создания, а не изменения файла.
+        $reuse = $this->cache?->isEnabled() && PHP_OS_FAMILY !== 'Windows';
+        $previous = $reuse ? $this->cache->get('posts-index', 'file-digests-v1') : [];
+        if (!is_array($previous)) $previous = [];
+        $before = time();
+        $next = [];
+        $parts = [];
         $index = [];
         foreach ($files as $file) {
-            $raw = @file_get_contents($file);
-            if ($raw === false) continue;
-
-            $meta = FrontmatterParser::parse($raw)['meta'];
-            // Если slug не задан — извлечь из имени файла (без даты YYYY-MM-DD-)
-            if (empty($meta['slug'])) {
-                $base = basename($file, '.md');
-                $meta['slug'] = preg_replace('/^\d{4}-\d{2}-\d{2}-/', '', $base) ?? $base;
+            $identity = $reuse ? self::fileIdentity($file) : null;
+            // ctime имеет секундную точность. Недавно изменённые файлы
+            // перечитываем и сохраняем в кэш только после этого окна.
+            $stable = $identity !== null && $identity[4] < $before - 1;
+            $entry = $previous[$file] ?? null;
+            if ($stable && is_array($entry) && ($entry['identity'] ?? null) === $identity
+                && is_string($entry['hash'] ?? null) && strlen($entry['hash']) === 64
+                && is_array($entry['meta'] ?? null)) {
+                $hash = $entry['hash'];
+                $meta = $entry['meta'];
+                $next[$file] = $entry;
+            } else {
+                $raw = @file_get_contents($file);
+                if ($raw === false) {
+                    $parts[] = [$file, false];
+                    continue;
+                }
+                $hash = hash('sha256', $raw);
+                $meta = FrontmatterParser::parse($raw)['meta'];
+                if ((string)($meta['slug'] ?? '') === '') {
+                    $meta['slug'] = self::slugFromFilename($file);
+                }
+                if ($stable && self::fileIdentity($file) === $identity) {
+                    $next[$file] = ['identity' => $identity, 'hash' => $hash, 'meta' => $meta];
+                }
             }
-            $index[] = ['file' => $file, 'meta' => $meta];
+            $parts[] = [$file, $hash];
+            $index[] = ['file' => $file, 'meta' => $meta, 'hash' => $hash];
         }
-        return $index;
+        if ($reuse && $next !== $previous) {
+            $this->cache->set('posts-index', 'file-digests-v1', $next);
+        }
+        $this->postsSignature = hash('sha256', serialize($parts));
+        return $this->postIndex = $index;
     }
 
-    /** Подпись набора файлов: меняется при добавлении/удалении/правке.
-     *  mtime имеет секундное разрешение, поэтому дополнительно учитываем размер. */
+    private static function fileIdentity(string $file): ?array
+    {
+        clearstatcache(true, $file);
+        $stat = @stat($file);
+        if ($stat === false || $stat['ino'] <= 0 || $stat['ctime'] <= 0) return null;
+        return [$stat['dev'], $stat['ino'], $stat['size'], $stat['mtime'], $stat['ctime']];
+    }
+
+    /** SHA-256 исходных файлов, соответствующих текущему индексу постов. */
+    public function postDigests(): array
+    {
+        return array_column($this->loadPostIndex(), 'hash', 'file');
+    }
+
+    /** Подпись учитывает и внешние правки с неизменившимся временем и размером. */
     private function filesSignature(array $files): string
     {
         $parts = [];
-        foreach ($files as $f) {
-            $parts[] = $f . ':' . (int)@filemtime($f) . ':' . (int)@filesize($f);
+        sort($files, SORT_STRING);
+        foreach ($files as $file) {
+            $parts[] = [$file, @hash_file('sha256', $file)];
         }
-        return md5(implode('|', $parts));
+        return hash('sha256', serialize($parts));
     }
 
-    /**
-     * Подпись всего, что влияет на HTML страниц: контент, config.json
-     * и шаблоны тем (правка темы должна сбрасывать кэш).
-     * $themeDirs — каталоги активной темы и default (наследование).
-     * Используется полностраничным кэшем в Router.
-     */
+    /** Подпись содержимого, настроек и остального, что влияет на выдачу. */
     public function contentSignature(string|array $themeDirs = []): string
     {
-        $parts = [
-            $this->filesSignature(glob($this->postsDir . '*.md') ?: []),
-            $this->filesSignature(glob($this->pagesDir . '*.md') ?: []),
-        ];
+        $root = defined('ROOT_DIR') ? ROOT_DIR : dirname(__DIR__);
+        $files = glob($this->pagesDir . '*.md') ?: [];
         foreach ((array)$themeDirs as $dir) {
-            if ($dir !== '') {
-                $parts[] = $this->filesSignature(glob($dir . '*.php') ?: []);
-            }
+            if ($dir === '') continue;
+            $files = array_merge($files, glob($dir . '*.{php,json,css,js}', GLOB_BRACE) ?: [],
+                glob($dir . 'assets/*.{css,js}', GLOB_BRACE) ?: []);
         }
-        $root    = defined('ROOT_DIR') ? ROOT_DIR : dirname(__DIR__);
-        $cfg     = is_file($root . '/config.php') ? $root . '/config.php' : $root . '/config.json';
-        $parts[] = 'config:' . (int)@filemtime($cfg) . ':' . (int)@filesize($cfg);
-        // Правка кода плагина тоже должна сбрасывать кэш страниц
-        $parts[] = $this->filesSignature(glob($root . '/plugins/*/plugin.php') ?: []);
-        return md5(implode('|', $parts));
+        foreach (['/config.{php,json}', '/system/categories.{php,json}', '/system/plugin-data.{php,json}',
+            '/system/redirects.json', '/users/*.{php,json}', '/plugins/*/*.{php,json}'] as $pattern) {
+            $files = array_merge($files, glob($root . $pattern, GLOB_BRACE) ?: []);
+        }
+        $scheduled = [];
+        foreach ($this->loadPostIndex() as $item) {
+            $meta = $item['meta'];
+            if (($meta['scheduled_date'] ?? '') === '') continue;
+            $scheduled[$item['file']] = self::effectiveStatus((string)($meta['status'] ?? 'draft'), (string)$meta['scheduled_date']);
+        }
+        return hash('sha256', serialize(['visibility-v4', date('Y-m-d'), $scheduled,
+            $this->postsSignature, $this->filesSignature($files)]));
+    }
+
+    /** Версия дерева для проверки отложенных запросов расстановки. */
+    public function structureVersion(?string $postsSignature = null): string
+    {
+        $root = defined('ROOT_DIR') ? ROOT_DIR : dirname(__DIR__);
+        $postsSignature ??= $this->filesSignature(glob($this->postsDir . '*.md') ?: []);
+        $settings = $this->filesSignature(array_merge(glob($root . '/system/categories.{php,json}', GLOB_BRACE) ?: [],
+            glob($root . '/config.{php,json}', GLOB_BRACE) ?: []));
+        return hash('sha256', $postsSignature . $settings);
+    }
+
+    public function structureVersionForView(): string
+    {
+        return $this->loadedStructureVersion ?? $this->structureVersion();
     }
 
     /**
      * Есть ли посты, ожидающие отложенной публикации.
-     * Пока такие есть, полностраничный кэш отключается: пост должен
-     * появиться на сайте по времени, а не по изменению файлов.
+     * Используется при диагностике планируемых публикаций.
      */
     public function hasScheduled(): bool
     {
@@ -457,26 +598,37 @@ class ContentManager
     }
 
     /** Загрузить и распарсить один .md файл */
-    private function loadFile(string $path): ?Post
+    private function loadFile(string $path, bool $loadBody = true): ?Post
     {
         $raw = @file_get_contents($path);
         if ($raw === false) return null;
 
         $parsed = FrontmatterParser::parse($raw);
-        $post = new Post($parsed['meta'], $parsed['body'], $path);
+        return $this->makePost($parsed['meta'], $loadBody ? $parsed['body'] : null, $path);
+    }
+
+    public function makePost(array $meta, ?string $body, string $path): Post
+    {
+        $post = new Post($meta, $body, $path);
         $post->siteUrl = $this->siteUrl;
         $post->dateFormat = $this->dateFormat;
         $post->postPrefix = $this->postPrefix;
         $post->categoryPrefix = $this->categoryPrefix;
 
-        // Если slug не задан — извлечь из имени файла
-        if ($post->slug === '') {
-            $base = basename($path, '.md');
-            // Убираем дату в начале (YYYY-MM-DD-)
-            $post->slug = preg_replace('/^\d{4}-\d{2}-\d{2}-/', '', $base) ?? $base;
+        // Имя файла страницы определяет её публичный адрес.
+        if ($post->isPage) {
+            $post->slug = basename($path, '.md');
+        } elseif ($post->slug === '') {
+            $post->slug = self::slugFromFilename($path);
         }
 
         return $post;
+    }
+
+    private static function slugFromFilename(string $path): string
+    {
+        $base = basename($path, '.md');
+        return preg_replace('/^\d{4}-\d{2}-\d{2}-/', '', $base) ?? $base;
     }
 
     /**
@@ -484,13 +636,13 @@ class ContentManager
      * Статус меняется только в памяти: чтение не должно писать в файлы
      * (гонки при параллельных запросах). Файл актуализирует админка при сохранении.
      */
-    private function checkScheduled(Post $post): void
+    private static function effectiveStatus(string $status, ?string $scheduledDate): string
     {
-        if ($post->status !== 'scheduled' || $post->scheduledDate === null) return;
-        $ts = strtotime($post->scheduledDate);
-        if ($ts !== false && $ts <= time()) {
-            $post->status = 'published';
+        if ($status === 'scheduled' && $scheduledDate !== null) {
+            $ts = strtotime($scheduledDate);
+            if ($ts !== false && $ts <= time()) return 'published';
         }
+        return $status;
     }
 
     /** Сортировка постов */
@@ -502,15 +654,19 @@ class ContentManager
                 if ($a->isSticky() !== $b->isSticky()) {
                     return $a->isSticky() ? -1 : 1;
                 }
-                return $a->position <=> $b->position;
+                return ($a->position <=> $b->position) ?: strcmp($a->filePath, $b->filePath);
             });
         } else {
             // По дате, новые первыми
-            usort($posts, function (Post $a, Post $b) {
+            $dates = [];
+            foreach ($posts as $post) {
+                $dates[$post->dateRaw] ??= strtotime($post->dateRaw ?: '0');
+            }
+            usort($posts, function (Post $a, Post $b) use ($dates) {
                 if ($a->isSticky() !== $b->isSticky()) {
                     return $a->isSticky() ? -1 : 1;
                 }
-                return strtotime($b->dateRaw ?: '0') <=> strtotime($a->dateRaw ?: '0');
+                return ($dates[$b->dateRaw] <=> $dates[$a->dateRaw]) ?: strcmp($a->filePath, $b->filePath);
             });
         }
     }

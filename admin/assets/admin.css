@@ -11,7 +11,7 @@
 
 @font-face {
   font-family: 'Inter';
-  src: url('fonts/InterVariable.woff2') format('woff2-variations');
+  src: url('../../themes/default/assets/fonts/InterVariable.woff2?v=693b77d4f32e') format('woff2-variations');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -1322,6 +1322,12 @@ body.is-locked {
   background: var(--accent);
 }
 
+.editor .tabs { display: flex; flex-wrap: wrap; }
+.editor .tabs__btn { flex: 1 0 auto; }
+.review-access { margin-top: 14px; scroll-margin-top: 16px; }
+.link-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.link-actions .btn { flex: 1; text-align: center; }
+
 /* Кастомные поля */
 .cf-row { display: flex; gap: 6px; margin-bottom: 8px; }
 .cf-row input {
@@ -2330,6 +2336,7 @@ kbd {
   color: var(--ink);
   font-size: 14px;
 }
+.jump__item[hidden] { display: none; }
 .jump__item.active { background: var(--accent-soft); color: var(--accent); }
 .jump__item span:first-child {
   white-space: nowrap;
@@ -2410,3 +2417,7 @@ kbd {
    тот же приём, что в теме документации, отдельного тоста тут не нужно */
 .structure.is-saved .structure__section { border-color: var(--ok); }
 .structure.is-failed .structure__section { border-color: var(--ember); }
+
+.lookup-pages { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem; }
+.lookup-pages[hidden], .jump__item[hidden] { display: none; }
+#media-pick-search { width: 100%; margin-bottom: .75rem; }

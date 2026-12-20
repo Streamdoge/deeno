@@ -65,6 +65,9 @@ class StatsManager
      * каждый вызов читал и разбирал файл заново.
      */
     private ?array $data = null;
+    private bool $error = false;
+
+    public function hasError(): bool { return $this->error; }
 
     public function __construct()
     {
@@ -96,22 +99,32 @@ class StatsManager
         $safePath = str_replace(["\t", "\r", "\n"], '', $path);
         $line     = $today . "\t" . $safePath . "\t" . $id . "\n";
 
-        // Дозапись в конец: не читаем файл и не переписываем его. Строки такой
-        // длины при O_APPEND пишутся целиком, поэтому параллельные просмотры
-        // не перемешиваются и, в отличие от прежней схемы, не теряются.
-        if (@file_put_contents($this->logFile, $line, FILE_APPEND | LOCK_EX) === false) {
+        // Один и тот же замок защищает дозапись и переименование журнала.
+        $lock = @fopen($this->lockFile, 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            if ($lock !== false) fclose($lock);
+            error_log('deeno stats: cannot lock journal');
             return;
         }
-
-        // Сбрасываем мемоизацию: в журнале появилось несчитанное, и данные,
-        // прочитанные до этого момента, устарели. Без сброса просмотр,
-        // записанный после чтения, не попал бы в ответ того же экземпляра.
-        $this->data = null;
-
-        // Журнал не должен расти бесконечно, если статистику долго не открывают
-        if ((int)@filesize($this->logFile) > self::LOG_MAX_BYTES) {
-            $this->compact();
+        try {
+            clearstatcache();
+            $before = (int)@filesize($this->logFile);
+            $bytes = @file_put_contents($this->logFile, $line, FILE_APPEND);
+            if ($bytes !== strlen($line)) {
+                if (is_int($bytes) && $bytes > 0) {
+                    $file = @fopen($this->logFile, 'c');
+                    if ($file !== false) { @ftruncate($file, $before); fclose($file); }
+                }
+                error_log('deeno stats: cannot append journal');
+                return;
+            }
+            $this->data = null;
+            $large = $before + $bytes > self::LOG_MAX_BYTES;
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
         }
+        if ($large) $this->compact();
     }
 
     /** Уникальные за окно — сумма ДНЕВНЫХ значений (см. оговорку в шапке класса) */
@@ -150,21 +163,17 @@ class StatsManager
     /** Сумма просмотров за окно */
     public function totalViews(int $days = self::WINDOW_DAYS): int
     {
-        $total = 0;
-        foreach ($this->window($days) as $paths) {
-            $total += array_sum($paths);
-        }
-        return $total;
+        return array_sum($this->dailyTotals($days));
     }
 
-    /** Просмотры по дням (включая нулевые) — для спарклайна, от старых к новым */
+    /** Просмотры по дням, включая адреса за пределами детализации. */
     public function dailyTotals(int $days = self::WINDOW_DAYS): array
     {
-        $window = $this->window($days);
-        $out    = [];
+        $totals = $this->load()['totals'] ?? [];
+        $out = [];
         for ($i = $days - 1; $i >= 0; $i--) {
             $day = date('Y-m-d', strtotime("-$i days"));
-            $out[$day] = array_sum($window[$day] ?? []);
+            $out[$day] = (int)($totals[$day] ?? 0);
         }
         return $out;
     }
@@ -191,87 +200,99 @@ class StatsManager
      */
     private function load(): array
     {
-        if ($this->data !== null) {
-            return $this->data;
-        }
-        if ((int)@filesize($this->logFile) > 0) {
+        if ($this->data !== null) return $this->data;
+        clearstatcache();
+        if ((int)@filesize($this->logFile) > 0 || (glob($this->logFile . '.*.merging') ?: []) !== []) {
             return $this->data = $this->compact();
         }
-        return $this->data = $this->readAggregate();
+        return $this->data = $this->readAggregate() ?? [];
     }
 
-    private function readAggregate(): array
+    private function readAggregate(): ?array
     {
-        [$data] = DataFile::readWithLegacy($this->base);
-        if (!is_array($data) || !isset($data['days']) || !is_array($data['days'])) {
-            return ['days' => [], 'uniq' => []];
+        [$data, $path] = DataFile::readWithLegacy($this->base);
+        if ($path === null) return ['days' => [], 'uniq' => [], 'totals' => []];
+        if (!is_array($data['days'] ?? null) || array_filter($data['days'], fn($day) => !is_array($day)) !== []) {
+            $this->error = true;
+            error_log('deeno stats: invalid aggregate; journal retained');
+            return null;
         }
-        // Файлы, записанные до появления уникальных, поля 'uniq' не имеют
-        if (!isset($data['uniq']) || !is_array($data['uniq'])) {
-            $data['uniq'] = [];
+        if (!is_array($data['uniq'] ?? null)) $data['uniq'] = [];
+        if (!is_array($data['totals'] ?? null)) {
+            $data['totals'] = array_map('array_sum', $data['days']);
         }
         return $data;
     }
 
-    /**
-     * Свернуть журнал в агрегат и вернуть результат.
-     *
-     * Журнал сначала переименовывается во временный файл: rename в пределах
-     * одной ФС атомарен, поэтому свой кусок получает ровно один процесс, а
-     * параллельные просмотры тем временем спокойно пишут в новый журнал.
-     * Слияние с агрегатом идёт под блокировкой — это единственное место,
-     * где файл статистики читается и переписывается целиком.
-     */
+    /** Свёртка сохраняет идентификатор порции вместе с итогом до удаления журнала. */
     private function compact(): array
     {
-        $mine = $this->logFile . '.' . bin2hex(random_bytes(4)) . '.merging';
-        if (!@rename($this->logFile, $mine)) {
-            // Журнала уже нет — его забрал другой процесс
-            return $this->readAggregate();
-        }
-
         $lock = @fopen($this->lockFile, 'c');
-        if ($lock !== false) {
-            @flock($lock, LOCK_EX);
+        if ($lock === false || !@flock($lock, LOCK_EX)) {
+            if ($lock !== false) fclose($lock);
+            $this->error = true;
+            return $this->readAggregate() ?? [];
         }
-
-        $data  = $this->readAggregate();
-        $lines = @file($mine, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
-
-        foreach ($lines as $line) {
-            $parts = explode("\t", $line);
-            if (count($parts) < 2) continue;
-            [$day, $path] = $parts;
-            $id = $parts[2] ?? '';
-            if ($day === '' || $path === '') continue;
-
-            if (!isset($data['days'][$day])) $data['days'][$day] = [];
-
-            // Потолок путей не должен мешать учёту уникальных — считаем их первыми
-            if ($id !== ''
-                && !isset($data['uniq'][$day][$id])
-                && count($data['uniq'][$day] ?? []) < self::MAX_UNIQUE_PER_DAY) {
-                $data['uniq'][$day][$id] = 1;
+        try {
+            $data = $this->readAggregate();
+            if ($data === null) return [];
+            $batches = glob($this->logFile . '.*.merging') ?: [];
+            sort($batches, SORT_STRING);
+            // Удаляем уже учтённую порцию до публикации следующей отметки.
+            foreach ($batches as $key => $batch) {
+                if (basename($batch) !== ($data['last_batch'] ?? '')) continue;
+                if (!@unlink($batch)) {
+                    $this->error = true;
+                    return $this->data = $data;
+                }
+                unset($batches[$key]);
             }
-
-            if (isset($data['days'][$day][$path])
-                || count($data['days'][$day]) < self::MAX_PATHS_PER_DAY) {
-                $data['days'][$day][$path] = (int)($data['days'][$day][$path] ?? 0) + 1;
+            clearstatcache();
+            if ((int)@filesize($this->logFile) > 0) {
+                $mine = $this->logFile . '.' . sprintf('%020d', (int)(microtime(true) * 1000000))
+                    . '-' . bin2hex(random_bytes(8)) . '.merging';
+                if (@rename($this->logFile, $mine)) $batches[] = $mine;
+                else $this->error = true;
             }
+            foreach ($batches as $batch) {
+                $id = basename($batch);
+                if (($data['last_batch'] ?? '') !== $id) {
+                    $lines = @file($batch, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+                    if ($lines === false) { $this->error = true; break; }
+                    $next = $data;
+                    foreach ($lines as $line) {
+                        [$day, $path, $visitor] = array_pad(explode("\t", $line, 3), 3, '');
+                        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) || $path === '') continue;
+                        $next['totals'][$day] = (int)($next['totals'][$day] ?? 0) + 1;
+                        if (!isset($next['days'][$day])) $next['days'][$day] = [];
+                        if ($visitor !== '' && !isset($next['uniq'][$day][$visitor])
+                            && count($next['uniq'][$day] ?? []) < self::MAX_UNIQUE_PER_DAY) {
+                            $next['uniq'][$day][$visitor] = 1;
+                        }
+                        if (isset($next['days'][$day][$path]) || count($next['days'][$day]) < self::MAX_PATHS_PER_DAY) {
+                            $next['days'][$day][$path] = (int)($next['days'][$day][$path] ?? 0) + 1;
+                        }
+                    }
+                    foreach (['days', 'uniq', 'totals'] as $key) $next[$key] = $this->prune($next[$key]);
+                    $next['last_batch'] = $id;
+                    if (!DataFile::writeMigrating($this->base, $next)) {
+                        $this->error = true;
+                        error_log('deeno stats: aggregate write failed; journal retained');
+                        break;
+                    }
+                    $data = $next;
+                }
+                if (!@unlink($batch)) {
+                    $this->error = true;
+                    error_log('deeno stats: processed journal retained');
+                    break;
+                }
+            }
+            return $this->data = $data;
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
         }
-
-        $data['days'] = $this->prune($data['days']);
-        $data['uniq'] = $this->prune($data['uniq'] ?? []);
-
-        DataFile::writeMigrating($this->base, $data);
-
-        if ($lock !== false) {
-            @flock($lock, LOCK_UN);
-            @fclose($lock);
-        }
-        @unlink($mine);
-
-        return $this->data = $data;
     }
 
     /** Дни внутри окна */
@@ -279,7 +300,7 @@ class StatsManager
     {
         $edge = date('Y-m-d', strtotime('-' . ($days - 1) . ' days'));
         return array_filter(
-            $this->load()['days'],
+            $this->load()['days'] ?? [],
             fn(string $day) => $day >= $edge,
             ARRAY_FILTER_USE_KEY
         );

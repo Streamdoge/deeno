@@ -2,13 +2,19 @@
 $e = fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 $categoryManager = new CategoryManager();
 $secList  = $sections ?? [];
-$byCat    = $postsByCat ?? [];
+$byCat = [];
+foreach ($posts as $p) {
+    $slug = $p->category !== '' ? $p->category : Post::DEFAULT_CATEGORY;
+    $byCat[$slug][] = $p;
+}
+$secList = array_values(array_filter($secList, fn($slug) => !empty($byCat[$slug])));
 ?>
 
 <?php if (isset($searchQuery)): ?>
   <article class="doc">
     <p class="doc__eyebrow"><?= $e($tr('Поиск')) ?></p>
     <h1 class="doc__title">«<?= $e($searchQuery) ?>»</h1>
+    <p class="doc__lead"><?= $e($tr('Найдено:')) ?> <?= $total ?? count($posts) ?></p>
     <?php if (empty($posts)): ?>
       <p class="doc__lead"><?= $e($tr('Ничего не найдено. Попробуйте другой запрос.')) ?></p>
     <?php else: ?>
@@ -20,15 +26,14 @@ $byCat    = $postsByCat ?? [];
     <?php endif; ?>
   </article>
 
-<?php elseif (isset($category) && $category !== ''): ?>
-  <?php $list = $byCat[$category] ?? ($posts ?? []); ?>
+<?php elseif (isset($category) || isset($tag) || isset($author) || isset($archive)): ?>
   <article class="doc">
-    <h1 class="doc__title"><?= $e($categoryTitle ?? $categoryManager->get($category)['title']) ?></h1>
+    <h1 class="doc__title"><?= $e($categoryTitle ?? (isset($tag) ? '#' . $tag : ($author['name'] ?? $archive['title'] ?? ''))) ?></h1>
     <?php if (!empty($categoryDescription)): ?>
       <p class="doc__lead"><?= $e($categoryDescription) ?></p>
     <?php endif; ?>
     <ul class="doc-list">
-      <?php foreach ($list as $p): ?>
+      <?php foreach ($posts as $p): ?>
         <li><a href="<?= $e($p->url()) ?>"><?= $e($p->title) ?></a></li>
       <?php endforeach; ?>
     </ul>
@@ -57,4 +62,13 @@ $byCat    = $postsByCat ?? [];
       </div>
     <?php endif; ?>
   </article>
+<?php endif; ?>
+
+<?php if (isset($total, $perPage) && $total > $perPage): ?>
+  <?php $currentPage = $page ?? 1; $totalPages = (int)ceil($total / $perPage); ?>
+  <nav class="doc-list" aria-label="<?= $e($tr('Страницы')) ?>">
+    <?php if ($currentPage > 1): ?><a href="<?= $e($paginationUrl($currentPage - 1)) ?>">←</a><?php endif; ?>
+    <span><?= $currentPage ?> / <?= $totalPages ?></span>
+    <?php if ($currentPage < $totalPages): ?><a href="<?= $e($paginationUrl($currentPage + 1)) ?>">→</a><?php endif; ?>
+  </nav>
 <?php endif; ?>

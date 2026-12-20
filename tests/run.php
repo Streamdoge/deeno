@@ -56,6 +56,8 @@ $crlf = FrontmatterParser::parse("---\r\ntitle: Привет\r\nviews: 7\r\n---\
 eq('Привет', $crlf['meta']['title'] ?? null, 'CRLF: строковое поле');
 eq(7, $crlf['meta']['views'] ?? null, 'CRLF: число');
 eq('Тело', trim($crlf['body']), 'CRLF: тело отделено');
+$bodyOnly = FrontmatterParser::parse("---\r\ntitle: Привет\r\nviews: 7\r\n---\r\nТело", false);
+eq(['meta' => [], 'body' => $crlf['body']], $bodyOnly, 'чтение тела пропускает YAML и сохраняет нормализацию строк');
 
 // «---» внутри значения не обрывает шапку раньше времени
 $dashes = FrontmatterParser::parse("---\ntitle: a --- b\nviews: 3\n---\nТело поста");
@@ -109,6 +111,11 @@ eq(true, $rt['meta']['draft'] ?? null, 'round-trip: булево');
 eq('red', $rt['meta']['custom_fields']['color'] ?? null, 'round-trip: подключ custom_fields');
 ok(!array_key_exists('empty', $rt['meta']), 'пустое поле не сериализуется');
 ok(str_starts_with(trim($rt['body']), 'Тело поста.'), 'round-trip: тело сохранено');
+$literalTags = ['001', 'true', 'false', 'null', '~', '2026'];
+$literal = FrontmatterParser::parse(FrontmatterSerializer::serialize(['tags' => $literalTags], "    code\n    more"));
+eq($literalTags, $literal['meta']['tags'], 'числовые и специальные теги остаются строками');
+eq('001', FrontmatterParser::parse("---\nslug: 001\n---\n")['meta']['slug'], 'числовой slug сохраняет ведущие нули');
+eq("    code\n    more\n", $literal['body'], 'отступ первого блока Markdown сохранён');
 
 // ────────────────────────────────────────────────────────────
 section('Post — статусы, custom, more, excerpt');
@@ -256,6 +263,30 @@ ok((new Post(['title' => 'Y'], '', 'y.md'))->icon === '', 'Post: без icon —
 ok(str_contains(FrontmatterSerializer::serialize(['title' => 'X', 'icon' => '🚀'], 'b'), 'icon: 🚀'), 'serialize: icon в шапке');
 
 // ────────────────────────────────────────────────────────────
+section('P3 — общие ресурсы автономных тем');
+$authorScript = ROOT_DIR . '/themes/deeno-author/assets/main.js';
+$magScript = ROOT_DIR . '/themes/deeno-mag/assets/main.js';
+eq(hash_file('sha256', $authorScript), hash_file('sha256', $magScript),
+    'общие действия author и mag совпадают побайтно');
+$fontDir = ROOT_DIR . '/themes/default/assets/fonts/';
+eq(hash_file('sha256', $fontDir . 'InterVariable.woff2'), hash_file('sha256', ROOT_DIR . '/admin/assets/fonts/InterVariable.woff2'),
+    'старый URL шрифта панели совместим с основной копией');
+$styles = [ROOT_DIR . '/admin/assets/admin.css'];
+foreach (['default', 'deeno-author', 'deeno-mag', 'deeno-docs', 'deeno-news'] as $name) {
+    $styles[] = ROOT_DIR . '/themes/' . $name . '/assets/style.css';
+}
+foreach ($styles as $style) {
+    $css = (string)file_get_contents($style);
+    preg_match_all("~url\\('([^']+[.]woff2)(?:[?]v=([a-f0-9]{12}))?'\\)~", $css, $refs, PREG_SET_ORDER);
+    $valid = count($refs) === ($style === $styles[0] ? 1 : 2);
+    foreach ($refs as $ref) {
+        $path = realpath(dirname($style) . '/' . $ref[1]);
+        $valid = $valid && $path === realpath($fontDir . basename($ref[1]))
+            && $path !== false && ($ref[2] ?? '') === substr(hash_file('sha256', $path), 0, 12);
+    }
+    ok($valid, 'P3: общий шрифт и версия совпадают с файлом — ' . basename(dirname(dirname($style))));
+}
+
 section('Локализация — полнота словаря en.json');
 
 /**
@@ -290,6 +321,13 @@ $used    = $collectKeys([ROOT_DIR . '/admin', ROOT_DIR . '/system']);
 $missing = array_values(array_filter($used, fn(string $k) => !array_key_exists($k, (array)$en)));
 ok($missing === [], 'en.json: перевод есть у всех строк t()'
     . ($missing === [] ? '' : ' — нет: ' . implode(' | ', array_slice($missing, 0, 10))));
+
+$js = (string)file_get_contents(ROOT_DIR . '/admin/assets/admin.js');
+$layout = (string)file_get_contents(ROOT_DIR . '/admin/views/layout.php');
+preg_match_all("/dnT(?:f)?\\('([^']+)'/", $js, $jsKeys);
+$missingJs = array_filter(array_unique($jsKeys[1]), fn($key) =>
+    !isset($en[$key]) || !str_contains($layout, "'" . $key . "'"));
+ok($missingJs === [], 'JS: все буквальные ключи передаются клиенту и переведены');
 
 // Обратной проверки (нет ли в словаре лишнего) намеренно нет: часть строк
 // уходит в t() не литералом — месяцы из массива, тексты ошибок менеджеров, —

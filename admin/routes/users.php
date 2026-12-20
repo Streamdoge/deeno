@@ -25,8 +25,9 @@ if ($action === 'users') {
         }
 
         $username = strtolower(trim((string)($_POST['username'] ?? '')));
+        $original = strtolower(trim((string)($_POST['original_username'] ?? '')));
+        $isNewUser = $original === '';
         $existing = $users->find($username);
-        $isNewUser = $existing === null;
         $password  = (string)($_POST['password'] ?? '');
         $role      = (string)($_POST['role'] ?? 'author');
         $active    = !empty($_POST['active']);
@@ -34,6 +35,10 @@ if ($action === 'users') {
 
         if (!preg_match('/^[a-z0-9_-]{1,64}$/', $username)) {
             $err = t('Логин: только латиница, цифры, дефис и подчёркивание.');
+        } elseif ($isNewUser && $existing !== null) {
+            $err = t('Пользователь с таким логином уже существует.');
+        } elseif (!$isNewUser && ($original !== $username || $existing === null)) {
+            $err = t('Пользователь не найден.');
         } elseif (!in_array($role, UserManager::ROLES, true)) {
             $err = t('Неизвестная роль.');
         } elseif ($isNewUser && $password === '') {
@@ -51,17 +56,23 @@ if ($action === 'users') {
             $record['email']        = trim((string)($_POST['email'] ?? ''));
             $record['role']         = $role;
             $record['active']       = $active;
+            if ($existing !== null && (!$active || ($existing['role'] ?? '') !== $role)) {
+                $record['remember'] = [];
+                if (!$active) $record['auth_version'] = bin2hex(random_bytes(16));
+            }
             if ($password !== '') {
                 // Смена пароля админом завершает открытые сессии этого
                 // пользователя — это и есть способ отобрать доступ немедленно
                 $record = UserManager::withNewPassword($record, $password);
-                if (strtolower($username) === strtolower((string)($user['username'] ?? ''))) {
-                    $_SESSION['login_time'] = time();   // свою сессию не рвём
-                }
             }
             if (!$users->save($record)) {
                 $err = t('Не удалось записать файл пользователя (права на /users/?).');
             } else {
+                if ($password !== '' && $username === strtolower((string)($user['username'] ?? ''))) {
+                    $_SESSION['login_time'] = time();
+                    $_SESSION['password_hash'] = hash('sha256', (string)$record['password']);
+                    $_SESSION['auth_version'] = (string)$record['auth_version'];
+                }
                 activityLog('user.saved', $username, [
                     'role' => $role,
                     'new'  => $isNewUser ? '1' : '',
@@ -88,8 +99,11 @@ if ($action === 'users') {
             && !empty($target['active']) && $users->activeAdmins() <= 1) {
             $err = t('Нельзя удалить последнего администратора.');
         } elseif ($target !== null) {
-            $users->delete($name);
-            activityLog('user.deleted', $name, ['role' => (string)($target['role'] ?? '')]);
+            if (!$users->delete($name)) {
+                $err = t('Не удалось сохранить изменения.');
+            } else {
+                activityLog('user.deleted', $name, ['role' => (string)($target['role'] ?? '')]);
+            }
         }
         adminRedirect($adminBase . 'users/?' . ($err !== '' ? 'error=' . urlencode($err) : 'deleted=1'));
     }

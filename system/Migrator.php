@@ -86,32 +86,46 @@ class Migrator
             return [];
         }
 
-        $done = [];
-        foreach (self::steps() as $version => $step) {
-            if (version_compare($version, $from, '<=')) continue;
-            if (version_compare($version, $target, '>')) continue;
+        if (!SiteLock::acquire()) return [];
+        try {
+            [$current, $source] = DataFile::readWithLegacy(self::root() . 'config');
+            if ($current === null || $source === null) return [];
+            $from = trim((string)($current['current_build'] ?? '')) ?: '1.0.0';
+            if (version_compare($from, $target, '>=')) return [];
 
-            // Пишем под блокировкой: параллельный запрос не должен затереть
-            // конфиг промежуточным состоянием.
-            $ok = DataFile::update(self::root() . 'config', static function (array $c) use ($step, $version): array {
-                $c = $step($c);
-                $c['current_build'] = $version;
+            $copy = self::root() . 'system/config-before-' . hash('sha256', $from . ':' . $target) . '.php';
+            if (!is_file($copy) && !DataFile::write($copy, $current)) return [];
+            if (DataFile::read($copy) === null) return [];
+
+            $done = [];
+            foreach (self::steps() as $version => $step) {
+                if (version_compare($version, $from, '<=')) continue;
+                if (version_compare($version, $target, '>')) continue;
+
+                // Пишем под блокировкой: параллельный запрос не должен затереть
+                // конфиг промежуточным состоянием.
+                $ok = DataFile::update(self::root() . 'config', static function (array $c) use ($step, $version): array {
+                    $c = $step($c);
+                    $c['current_build'] = $version;
+                    return $c;
+                });
+                if (!$ok) {
+                    return $done;   // нет прав на запись — попробуем в следующий раз
+                }
+                $done[] = $version;
+            }
+
+            // Отметку ставим всегда, даже если шагов для этой версии не было, —
+            // иначе проверка повторялась бы на каждой странице админки.
+            DataFile::update(self::root() . 'config', static function (array $c) use ($target): array {
+                $c['current_build'] = $target;
                 return $c;
             });
-            if (!$ok) {
-                return $done;   // нет прав на запись — попробуем в следующий раз
-            }
-            $done[] = $version;
+
+            return $done;
+        } finally {
+            SiteLock::release();
         }
-
-        // Отметку ставим всегда, даже если шагов для этой версии не было, —
-        // иначе проверка повторялась бы на каждой странице админки.
-        DataFile::update(self::root() . 'config', static function (array $c) use ($target): array {
-            $c['current_build'] = $target;
-            return $c;
-        });
-
-        return $done;
     }
 
     /**

@@ -1,4 +1,5 @@
 {
+    "id": "social-links",
     "name": "Social links",
     "description": "Shows links to your social profiles where the theme has a place for them (usually the footer). Fill in only the networks you use — the rest stay hidden.",
     "version": "1.0",

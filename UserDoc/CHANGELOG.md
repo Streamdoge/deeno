@@ -3,9 +3,17 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 This project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.0] — 2026-12-20
 
 ### Added
+
+- **Draft changes and review links.** Save a new version of a published post or page
+  while its current version remains public. Open access in the editor to share a
+  fixed saved version for 72 hours, then close access or refresh the link as needed.
+- **Trash.** Restore deleted posts and pages with their revision history for 30 days.
+  Administrators can permanently delete a trashed item. Scheduled maintenance removes
+  expired items, and backups include both trash and saved working versions.
+- Warn administrators if legacy ZIP backup files remain under the website directory; new backups require a private directory outside the site root.
 
 - **"Structure" — the site as a tree, with drag to arrange.** A new admin section shows
   all sections and their articles at once: drag to reorder inside a section or to move
@@ -111,7 +119,31 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   don't silently disappear) and restores the protective `.htaccess` files.
   Upgrading no longer needs manual steps from the release notes.
 
+### Changed
+
+- Backups are complete, verified site snapshots with a SHA-256 file manifest, including
+  CMS code, content, users, configuration, themes, plugins and statistics. Scheduled
+  creation and retention preserve the previous verified archive if a backup fails.
+- Public search includes published posts and pages with 50 results per page. Admin
+  lookup dialogs load paginated results on demand. The editor uses Ctrl/Cmd+Shift+K
+  for links, while Ctrl/Cmd+K opens quick navigation.
+- Content catalogs, dashboard counters and asset caching avoid redundant processing
+  and transfers. Statistics count page views accurately and label bounded top-page
+  and daily unique counts.
+- Large flat-file catalogs reuse unchanged file digests and metadata. Full-text
+  search updates only the affected part of its local cache, and date sorting parses
+  each distinct date once. Dynamic HTML also sends cache-prevention headers for
+  reverse proxies, including NGINX.
+- Added automated browser acceptance tests for Chromium, Firefox and WebKit.
+  The PHP compatibility matrix covers 8.0–8.6.
+
 ### Fixed
+
+- Prevent address collisions and stale edits from overwriting other work. Conflicts
+  display the submitted text and a message. The homepage must be replaced before
+  its current page can be unpublished.
+- Harden file writes, grouped changes, revision restoration and migration. Failed
+  operations preserve the previous state and report failure.
 
 - **The plugin settings button was not square.** In a plugin row it inherited
   plain small-button padding and rendered as a 36×26 rectangle next to the 28×28
@@ -124,6 +156,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   code, and a test pins the contract.
 
 ### Security
+
+- Revoking an account terminates access immediately, and role changes take effect on
+  the next request. Hardened direct HTTP protections for service paths, dotfiles,
+  private content, archives and executable media on supported server configurations.
 
 - **Backups are stored outside the site folder now.** An archive contains `users/`
   and `config.php`, and on hosts where nginx serves static files directly the

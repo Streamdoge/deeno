@@ -38,13 +38,13 @@ is for and who can see it.
 | **Users** | Accounts and roles | admin |
 | **Themes** | Site appearance: activation, install from ZIP | admin |
 | **Plugins** | Extensions (on/off toggles), install from ZIP | admin |
-| **Backups** | Content backups as ZIP | admin |
+| **Backups** | Complete site snapshots as ZIP | admin |
 | **Activity** | Log of what happened in the panel: sign-ins, edits, deletions, installs | admin |
 | **Settings** | Site, theme, date format, home page, socials, RSS/Sitemap, cache, photo optimization | admin |
 | **Profile** *(in the sidebar footer)* | Your name, email, password | everyone |
 
 **Search and navigate (⌘K / Ctrl+K)** — the jump bar at the top: instant navigation
-to any post, page or action by name.
+to accessible posts, pages or actions by name. In the editor, Ctrl/Cmd+Shift+K inserts a Markdown link.
 
 ## Overview (dashboard)
 
@@ -62,13 +62,13 @@ sees metrics for their own posts only.
 The chart has two lines: indigo — **views** (all page opens), teal — **unique
 visitors** per day. Hover the cursor and the tooltip shows both numbers for that day.
 
-How uniques are counted: on each visit a hash is taken of the visitor's IP address
-and browser, keyed to a secret that **changes every day**; only a truncated hash
-lands in the statistics file. Neither the IP nor the page address of the visitor is
-stored anywhere, and no cookie is set for the counter — so no cookie banner is needed
-for statistics. The flip side: **uniques are counted within a day only**. Someone who
-visited you five days in a row is five daily "uniques", not one for the month. Visits
-from within an open admin session and search-crawler requests are not counted.
+Daily unique counts use a truncated keyed hash of the visitor's IP address and user
+agent. The key changes by calendar day and the counter stores up to 5,000 identifiers
+per day. The statistics counter itself stores no raw IP address and sets no cookie.
+The top-pages list includes the first 500 distinct paths per day, while total views
+still count subsequent eligible views. A visitor returning on five days contributes
+one daily unique on each of those days. Visits from an open admin session, search
+results and crawler requests are excluded from the counter.
 
 The second line appears once data accumulates: statistics collected before the update
 have no uniques yet.
@@ -142,6 +142,12 @@ settings use "by position" ordering rather than by date).
 > and underscore are allowed. If no such template exists in the theme, the material is
 > rendered with the normal template — the site won't break.
 
+**Draft changes** is available for an already public material. Choose it and save to keep a separate working version on the server while visitors continue to see the current publication. Open the editor again to continue editing. Choose Published (or another normal status) and save to apply the working version. Preview still shows the text in the editor. If the published version changed meanwhile, review it and confirm before saving over it.
+
+Under **Link access** at the bottom of Options, choose **Open access** to create a review link. Save the material first, then open access to the saved working version or current material. It works for 72 hours and always points to those saved contents. Choosing Refresh link or Close access disables the previous link. Deleting a material or renaming a static page also invalidates its old link. Uploaded images and the theme remain the current website resources.
+
+Deleted posts and pages go into **Trash** in the sidebar with their history. The table shows how many days and hours are left before deletion. Administrators can permanently delete a trashed item. Restore them as drafts if their original address is free. The dashboard and scheduled cron remove items after 30 days from deletion. Existing backup archives retain their own contents according to their backup retention settings.
+
 A draft is saved in the browser automatically (localStorage) — if the tab closed
 before saving, the editor offers to restore the unsaved text next time you open it.
 
@@ -165,12 +171,10 @@ rollback can itself be rolled back.
 A few details worth knowing:
 
 - **How many are kept** — Settings → Site → "Revisions to keep" (10 by default,
-  100 maximum). Set it to **0** to switch history off entirely; the tab disappears
-  and no snapshots are written. Older versions beyond the limit are deleted.
+  100 maximum). Set it to **0** to switch revision history off; no revision snapshots are written. Older versions beyond the limit are deleted.
 - **Identical saves are skipped.** Pressing Save without changing anything does not
   create a duplicate entry.
-- **Deleting the material deletes its history** too. If you need it back after that,
-  the archives are your safety net — history is included in backups.
+- **Deleting the material moves its history to Trash** too. After 30 days, backups can still contain the former material and history according to their retention settings.
 - **Pages that change their slug** take their history with them: the address changes,
   the versions stay attached.
 - **Authors** only ever see the history of their own posts.
@@ -403,11 +407,11 @@ For writing your own plugins, see [PLUGINS.md](PLUGINS.md).
 
 ## Backups
 
-**Settings → Backups → Create backup** — assembles a ZIP archive: posts and pages
-(with their [revision history](#revision-history)), media, users, installed themes,
-`config.php` and the category/redirect data from `system/`. The CMS's own code (`admin/`, `system/` except a couple of data files,
-`index.php`) is not in the archive — it doesn't change between your content edits and
-is updated separately (see [README → Updating](../README.md#updating)).
+**Backups → Create backup** creates a complete ZIP snapshot of the site: posts, pages,
+revision history, media, users, configuration, statistics, themes, plugins and the CMS code.
+Each new archive is checked against its file manifest (`deeno-backup-manifest.json`).
+Active sessions, persistent login tokens, temporary caches and earlier archives do not
+need to be restored. Keep a downloaded copy outside the web server.
 
 Download the archive with the "Download" button — it isn't stored anywhere except your
 server (and your computer after downloading).
@@ -416,10 +420,9 @@ server (and your computer after downloading).
 keeps them **outside the site folder** — in your hosting account's home directory
 (`~/deeno-backups-xxxxxxxx/`), where the web server can't reach them. The exact path is
 shown above the list on the Backups page. If that isn't possible (no writable directory
-above the site), deeno falls back to `/backups/` inside the site and says so on the same
-line; the file name then carries a random suffix so the URL can't be guessed. You can
-also set the location yourself with `"backups_dir": "/absolute/path"` in `config.php`.
-Archives created before this change stay visible and downloadable.
+above the site), creating a new backup is refused. You can set the location yourself with `"backups_dir": "/absolute/path"` in `config.php`. Choose a directory outside all website document roots.
+
+Move legacy ZIP archives out of the web-visible `/backups/` directory. They can otherwise be downloaded directly on some shared hosting configurations, even with Apache access restrictions. The Backups page warns when legacy ZIP files remain. Existing archives remain visible and downloadable through the admin until moved.
 
 ### Backups on a schedule
 
@@ -443,19 +446,20 @@ when an archive is created and stays quiet otherwise. It refuses to run over HTT
 
 ### Manual restore
 
-There's no ready "Restore" button in the interface — if something goes wrong, restore
-over FTP/SFTP:
+There is no restore button in the interface. Use a clean, separate directory to restore a
+snapshot, then switch the site only after the following checks pass.
 
-1. Unpack the downloaded `backup-YYYY-MM-DD-HHMMSS-xxxxxxxxxxxx.zip` locally.
-2. Upload onto the server over the current files, replacing the contents of: `content/`
-   (posts, pages and their revision history), `media/`, `users/`, `themes/`,
-   `config.php`, `system/categories.php`, `system/redirects.json`,
-   `system/plugin-data.php` (the three `system/` files are in the archive only if
-   they existed at backup time).
-3. The backup doesn't touch the CMS code (`system/*.php`, `admin/`, `index.php`) — you
-   don't need to touch it either, only the items above.
-4. Clear `/cache/` (just delete everything inside — it rebuilds itself the next time the
-   site is opened).
+1. Download a full verified archive and keep a separate copy of the current site before replacing it.
+2. Extract the entire ZIP into an empty directory. Compare every listed file's SHA-256 with
+   `deeno-backup-manifest.json`. An archive without this manifest is an older-format backup
+   and requires the original matching CMS code and a separate integrity check.
+3. Set the restored site's URL, hosting configuration and archive storage path as necessary.
+   Make the normal data/cache directories writable by PHP and ensure the service paths are closed to HTTP.
+4. Open the restored public site and sign in again. Check content, media, settings, active
+   themes/plugins and statistics. The cache and sessions are recreated as needed.
+5. After successful verification, replace the installation or switch the document root.
+   Restoring a snapshot replaces data with its state at the backup time. Keep the current copy
+   until the recovered site has been accepted.
 
 ### After updating deeno itself
 

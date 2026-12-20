@@ -26,9 +26,8 @@ $row = function (Post $p) use ($e, $site, $tr, $readTime, $categoryManager): voi
     <?php
 };
 
-// Таймлайн: посты строго по дате (без sticky-первыми), сгруппированы по году.
+// Таймлайн сохраняет порядок выдачи, группируя записи по году.
 $timeline = function (array $list) use ($row): void {
-    usort($list, fn(Post $a, Post $b) => strtotime($b->dateRaw) <=> strtotime($a->dateRaw));
     $curYear = null;
     echo '<div class="tl">';
     foreach ($list as $p) {
@@ -79,13 +78,13 @@ $timeline = function (array $list) use ($row): void {
     <p class="list-empty"><?= $e($tr('Постов пока нет.')) ?></p>
   <?php else: ?>
     <div class="home">
-      <div class="home__main"><?php $timeline($all); ?></div>
+      <div class="home__main"><?php $timeline($posts); ?></div>
       <?php if (!empty($tagCounts)): ?>
         <aside class="home__aside">
           <h2 class="aside__title"><?= $e($tr('Метки')) ?></h2>
           <div class="cloud">
             <?php foreach ($tagCounts as $t => $n): $w = 0.85 + 0.5 * ($n / $maxTag); ?>
-              <a class="cloud__tag" style="font-size: <?= number_format($w, 2) ?>rem" href="<?= $e($site->url . '/tag/' . $t . '/') ?>">#<?= $e($t) ?></a>
+              <a class="cloud__tag" style="font-size: <?= number_format($w, 2) ?>rem" href="<?= $e($site->url . '/tag/' . rawurlencode((string)$t) . '/') ?>">#<?= $e((string)$t) ?></a>
             <?php endforeach; ?>
           </div>
         </aside>
@@ -99,7 +98,7 @@ $timeline = function (array $list) use ($row): void {
     <header class="list-head">
       <p class="list-head__eyebrow"><?= $e($tr('Поиск')) ?></p>
       <h1>«<?= $e($searchQuery) ?>»</h1>
-      <p class="list-head__meta"><?= $e($tr('Найдено:')) ?> <?= count($posts) ?></p>
+      <p class="list-head__meta"><?= $e($tr('Найдено:')) ?> <?= $total ?? count($posts) ?></p>
     </header>
   <?php elseif (isset($tag)): ?>
     <header class="list-head">
@@ -131,18 +130,13 @@ $timeline = function (array $list) use ($row): void {
   <?php else: ?>
     <?php $timeline($posts); ?>
 
+  <?php endif; ?>
+<?php endif; ?>
+
     <?php if (isset($total, $perPage) && $total > $perPage): ?>
       <?php
         $totalPages = (int)ceil($total / $perPage);
-        $base = $site->url . '/';
-        if (isset($author)) {
-            $base .= 'author/' . rawurlencode($author['username']) . '/';
-        } elseif (isset($archive)) {
-            $base .= $archive['year'] . '/' . ($archive['month'] !== null ? sprintf('%02d', $archive['month']) . '/' : '');
-        } elseif (isset($category) && $category !== '') {
-            $base = $site->categoryUrl($category);
-        }
-        $pageUrl = fn(int $n): string => $n <= 1 ? $base : $base . 'page/' . $n . '/';
+        $pageUrl = $paginationUrl;
       ?>
       <nav class="pagination" aria-label="Pages">
         <?php if ($currentPage > 1): ?>
@@ -160,6 +154,3 @@ $timeline = function (array $list) use ($row): void {
         <?php endif; ?>
       </nav>
     <?php endif; ?>
-  <?php endif; ?>
-
-<?php endif; ?>

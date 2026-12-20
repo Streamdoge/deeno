@@ -19,6 +19,9 @@ class ThemeManager
     {
         $root             = defined('ROOT_DIR') ? ROOT_DIR : dirname(__DIR__);
         $this->themeName  = (string)($config['theme'] ?? self::FALLBACK_THEME);
+        if (!preg_match('/^[a-z0-9_-]+$/', $this->themeName) || !is_dir($root . '/themes/' . $this->themeName)) {
+            $this->themeName = self::FALLBACK_THEME;
+        }
         $this->themeDir   = $root . '/themes/' . $this->themeName . '/';
         $this->defaultDir = $root . '/themes/' . self::FALLBACK_THEME . '/';
         $siteUrl          = rtrim((string)($config['site_url'] ?? ''), '/');
@@ -32,21 +35,28 @@ class ThemeManager
     {
         $themeUrl = $this->themeUrl;
         $themeDir = $this->themeDir;
-        return new class($themeUrl, $themeDir) {
+        return new class($themeUrl, $themeDir, $this->defaultDir) {
             public string $url;
             private string $dir;
-            public function __construct(string $url, string $dir) { $this->url = $url; $this->dir = $dir; }
-            /**
-             * URL ассета темы с кэш-бастингом ?v=<filemtime> — как у админки.
-             * Без него браузер держит старые style.css/main.js после обновления
-             * темы сколь угодно долго (Safari особенно упорно), и правки просто
-             * не доезжают до пользователя. Файла нет — отдаём URL как есть.
-             */
+            private string $defaultDir;
+            public function __construct(string $url, string $dir, string $defaultDir) {
+                $this->url = $url;
+                $this->dir = $dir;
+                $this->defaultDir = $defaultDir;
+            }
+            /** Версия ресурса меняется при изменении его содержимого. */
             public function asset(string $file): string {
-                $rel  = ltrim($file, '/');
-                $url  = $this->url . '/assets/' . $rel;
-                $mt   = @filemtime($this->dir . 'assets/' . $rel);
-                return $mt === false ? $url : $url . '?v=' . $mt;
+                $rel = ltrim($file, '/');
+                $path = $this->dir . 'assets/' . $rel;
+                $url = $this->url . '/assets/' . $rel;
+                if (!is_file($path) && $rel === 'style.css' && is_file($this->dir . $rel)) {
+                    $path = $this->dir . $rel;
+                    $url = $this->url . '/' . $rel;
+                } elseif (!is_file($path) && is_file($this->defaultDir . 'assets/' . $rel)) {
+                    $path = $this->defaultDir . 'assets/' . $rel;
+                    $url = dirname($this->url) . '/default/assets/' . $rel;
+                }
+                return AssetVersion::url($url, $path);
             }
         };
     }
@@ -72,6 +82,26 @@ class ThemeManager
         return is_file($fallback) ? $fallback : null;
     }
 
+    /** Допустимые шаблоны для материала указанного типа. */
+    public function contentTemplates(string $type): array
+    {
+        $templates = [$type];
+        foreach ($this->signatureDirs() as $dir) {
+            foreach (glob($dir . '*.php') ?: [] as $file) {
+                $name = basename($file, '.php');
+                if (!preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/', $name)
+                    || in_array($name, ['index', 'layout', '404', 'post', 'page'], true)) continue;
+                $templates[] = $name;
+            }
+        }
+        return array_values(array_unique($templates));
+    }
+
+    public function contentTemplate(string $requested, string $type): string
+    {
+        return in_array($requested, $this->contentTemplates($type), true) ? $requested : $type;
+    }
+
     /**
      * Рендер шаблона темы.
      * $template — имя файла без .php (index, post, page, 404)
@@ -79,7 +109,7 @@ class ThemeManager
      */
     public function render(string $template, array $vars = []): void
     {
-        $file = $this->resolve($template) ?? $this->resolve('404');
+        $file = $this->resolve($template);
         if ($file === null) {
             http_response_code(500);
             echo 'Theme is broken: no templates found.';

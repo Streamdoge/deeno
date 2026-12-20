@@ -11,7 +11,7 @@ $statuses = statusLabels();
 ?>
 
 <?php if ($deleted): ?>
-  <div class="alert alert--success" data-toast><?= e(t('Пост удалён.')) ?></div>
+  <div class="alert alert--success" data-toast><?= e(t('Пост перемещён в корзину.')) ?></div>
 <?php elseif (!empty($archived)): ?>
   <div class="alert alert--success" data-toast><?= e(t('Пост убран в архив.')) ?></div>
 <?php elseif (!empty($unarchived)): ?>
@@ -27,6 +27,7 @@ $statuses = statusLabels();
     <?php foreach ($statuses as $s => $label): ?>
       <option value="<?= e($s) ?>" <?= $fStatus === $s ? 'selected' : '' ?>><?= e($label) ?></option>
     <?php endforeach; ?>
+    <option value="working" <?= ($fStatus ?? '') === 'working' ? 'selected' : '' ?>><?= e(t('На доработку')) ?></option>
   </select>
   <select name="category">
     <option value=""><?= e(t('Все категории')) ?></option>
@@ -63,10 +64,10 @@ $statuses = statusLabels();
           <td><?= e($p->author) ?></td>
           <td><?= $p->category !== '' ? e($p->category) : e(t('Без категории')) ?></td>
           <td class="muted"><?= e(implode(', ', $p->tags)) ?></td>
-          <td><span class="badge badge--<?= e($p->status) ?>"><?= e(statusLabel($p->status)) ?></span></td>
+          <td><span class="badge badge--<?= e($p->status) ?>"><?= e(statusLabel($p->status)) ?></span><?php if (isset(MaterialDraft::read('post', basename($p->filePath))['draft'])): ?> <span class="badge badge--draft"><?= e(t('На доработку')) ?></span><?php endif; ?></td>
           <td class="muted"><?= e($p->date()) ?></td>
           <td class="table__actions">
-            <a class="btn btn--small btn--secondary"
+            <a class="btn btn--small btn--secondary" aria-label="<?= e(t('Редактировать')) ?>"
                href="<?= e($adminBase) ?>posts/edit/?file=<?= e(urlencode(basename($p->filePath))) ?>"><?= icon('pen') ?></a>
             <?php // Архив — не удаление: материал остаётся, но исчезает с сайта ?>
             <?php $inArchive = $p->status === 'archived'; ?>
@@ -76,7 +77,7 @@ $statuses = statusLabels();
               <button class="btn btn--small btn--secondary"
                       title="<?= e($inArchive ? t('Вернуть из архива в черновики') : t('Убрать в архив')) ?>"><?= icon($inArchive ? 'download' : 'archive') ?></button>
             </form>
-            <button class="btn btn--small btn--danger js-delete"
+            <button class="btn btn--small btn--danger js-delete" aria-label="<?= e(t('Удалить')) ?>"
                     data-file="<?= e(basename($p->filePath)) ?>"
                     data-title="<?= e($p->title ?: $p->slug) ?>"><?= icon('trash') ?></button>
           </td>
@@ -109,7 +110,7 @@ $statuses = statusLabels();
 <div class="modal" id="delete-modal" hidden>
   <div class="modal__box">
     <h3 class="modal__title"><?= e(t('Удалить пост?')) ?></h3>
-    <p class="modal__text">«<span id="delete-title"></span>» <?= e(t('будет удалён безвозвратно.')) ?></p>
+    <p class="modal__text">«<span id="delete-title"></span>» <?= e(t('будет перемещён в корзину на 30 дней.')) ?></p>
     <form method="post" action="<?= e($adminBase) ?>posts/delete/">
       <?= $security->csrfField() ?>
       <input type="hidden" name="file" id="delete-file" value="">

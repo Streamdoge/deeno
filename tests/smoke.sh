@@ -19,7 +19,7 @@ PASS=0
 FAIL=0
 
 cleanup() {
-    [ -n "$SRV" ] && kill "$SRV" 2>/dev/null
+    if [ -n "$SRV" ]; then kill "$SRV" 2>/dev/null || true; wait "$SRV" 2>/dev/null || true; fi
     rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -28,7 +28,7 @@ trap cleanup EXIT
 check() {
     local desc="$1" exp="$2"; shift 2
     local code
-    code="$(curl -s -o /dev/null -w '%{http_code}' "$@")"
+    code="$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$@")"
     if [ "$code" = "$exp" ]; then
         PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m %s (%s)\n' "$desc" "$code"
     else
@@ -37,15 +37,10 @@ check() {
 }
 
 # ── 1. Изолированная копия кода ──
-rsync -a \
-    --exclude='.git' --exclude='node_modules' \
-    --exclude='content/posts/*' --exclude='content/pages/*' \
-    --exclude='media/*' --exclude='cache/*' --exclude='backups/*' \
-    --exclude='users/*' --exclude='config.php' --exclude='config.json' \
-    --exclude='system/secret.key' --exclude='system/security-data.php' \
-    --exclude='system/logs/*' --exclude='system/categories.php' \
-    --exclude='system/redirects.json' --exclude='_*' \
-    "$ROOT/" "$TMP/" >/dev/null
+if ! bash "$ROOT/tests/copy-site.sh" "$ROOT" "$TMP"; then
+    printf 'Failed to prepare test distribution\n' >&2
+    exit 1
+fi
 
 mkdir -p "$TMP"/content/posts "$TMP"/content/pages "$TMP"/media \
          "$TMP"/cache "$TMP"/backups "$TMP"/users "$TMP"/system/logs
@@ -157,15 +152,35 @@ EOF
 
 # ── 5. Старт сервера ──
 pushd "$TMP" >/dev/null
-php -S "127.0.0.1:$PORT" index.php >"$TMP/server.log" 2>&1 &
+php -d display_errors=0 -d log_errors=1 -d error_reporting=32767 -S "127.0.0.1:$PORT" index.php >"$TMP/server.log" 2>&1 &
 SRV=$!
 popd >/dev/null
 
-# ждём готовности
+# Готов именно наш сервер, а не случайный процесс на занятом порту.
+READY=0
 for _ in $(seq 1 20); do
-    curl -s -o /dev/null "$BASE/" && break
+    if ! kill -0 "$SRV" 2>/dev/null; then break; fi
+    if curl -fsS --max-time 2 "$BASE/novosti/hello/" | grep -q 'Тело опубликованного поста'; then READY=1; break; fi
     sleep 0.3
 done
+if [ "$READY" -ne 1 ]; then
+    cat "$TMP/server.log" >&2
+    exit 1
+fi
+
+# Защита служебных путей встроенного сервера на синтетических файлах.
+mkdir -p "$TMP/.git" "$TMP/system/sessions"
+printf 'fixture-secret' > "$TMP/system/probe.key"
+printf 'fixture-session' > "$TMP/system/sessions/probe-session"
+printf 'fixture-archive' > "$TMP/backups/probe.zip"
+printf 'fixture-hidden' > "$TMP/.git/probe"
+printf 'fixture-executable' > "$TMP/media/probe.php.jpg"
+printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>' > "$TMP/media/probe.svg"
+for route in '/system/probe.key' '/system/sessions/probe-session' '/backups/probe.zip' '/.git/probe' '/%2egit/probe' '/media/probe.php.jpg' '/content/posts/draft.md' '/users/admin.php' '/admin/views/layout.php'; do
+    check "защита служебного пути $route" 403 --path-as-is "$BASE$route"
+done
+check "публичное медиа не блокируется" 200 "$BASE/media/probe.svg"
+check "CSS панели не блокируется" 200 "$BASE/admin/assets/admin.css"
 
 echo "Публичные маршруты:"
 check "главная → 200"            200 "$BASE/"
@@ -249,11 +264,18 @@ fi
 mv "$TMP/config.before-ui.php" "$TMP/config.php"
 
 echo "Расстановка (drag-and-drop):"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/categories/create/" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode 'title=Tech' --data-urlencode 'slug=tech'
+structureVersion() { curl -s -b "$JAR" "$BASE/admin/structure/" | grep -oE 'data-version="[^"]+"' | head -1 | sed 's/.*="//;s/"//'; }
+TREE_VERSION="$(structureVersion)"
+
 check "reorder без CSRF → 403"   403 -b "$JAR" -X POST "$BASE/admin/reorder/" \
     --data-urlencode 'data={"sections":[{"category":"tech","posts":["hello.md"]}]}'
 check "reorder с CSRF → 200"     200 -b "$JAR" -X POST "$BASE/admin/reorder/" \
     --data-urlencode "csrf=$CSRF" \
-    --data-urlencode 'data={"sections":[{"category":"tech","posts":["hello.md"]}]}'
+    --data-urlencode "data={\"version\":\"$TREE_VERSION\",\"sections\":[{\"category\":\"tech\",\"posts\":[\"hello.md\"]}]}"
+check "reorder устаревшая версия → 409" 409 -b "$JAR" -X POST "$BASE/admin/reorder/" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode "data={\"version\":\"$TREE_VERSION\",\"sections\":[{\"category\":\"novosti\",\"posts\":[\"hello.md\"]}]}"
 if grep -q 'category: tech' "$TMP/content/posts/hello.md"; then
     PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m reorder: пост перенесён в tech (файл обновлён)\n'
 else
@@ -264,15 +286,16 @@ check "reorder-редирект старого URL → 301"   301 "$BASE/novosti
 # Номера пишутся только при ручном порядке: иначе дерево всё равно рендерится
 # расчётом (алфавит/даты) и записанный position молча игнорировался бы.
 # Перенос в другой раздел обязан работать при любом режиме.
-# Заведомый номер: если правило сломается, reorder перепишет его на 0. Именно
-# ЗАМЕНА существующего поля (его проставил предыдущий reorder), а не вставка
-# нового — иначе в шапке оказались бы два position и парсер взял бы последний.
-sed -i.bak 's/^position: .*/position: 7/' "$TMP/content/posts/hello.md"
+# Явно задаём заведомый номер в фикстуре. При нулевой исходной позиции
+# перемещение больше не обязано переписывать неизменённое поле.
+php -r 'require $argv[1]."/system/FrontmatterParser.php"; require $argv[1]."/system/FrontmatterSerializer.php";
+$p=$argv[1]."/content/posts/hello.md"; $d=FrontmatterParser::parse(file_get_contents($p)); $d["meta"]["position"]=7;
+file_put_contents($p, FrontmatterSerializer::serialize($d["meta"],$d["body"]));' "$TMP"
 POS_BEFORE="$(grep -E '^position:' "$TMP/content/posts/hello.md" | head -1)"
 sed -i.bak 's/"posts_per_page":10/"posts_per_page":10,"article_order":"alpha"/' "$TMP/config.php"
 curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/reorder/" \
     --data-urlencode "csrf=$CSRF" \
-    --data-urlencode 'data={"sections":[{"category":"novosti","posts":["hello.md"]}]}'
+    --data-urlencode "data={\"version\":\"$(structureVersion)\",\"sections\":[{\"category\":\"novosti\",\"posts\":[\"hello.md\"]}]}"
 POS_AFTER="$(grep -E '^position:' "$TMP/content/posts/hello.md" | head -1)"
 if [ "$POS_BEFORE" = "position: 7" ] && [ "$POS_AFTER" = "position: 7" ]; then
     PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m не ручной порядок: position в файле не переписан\n'
@@ -414,7 +437,7 @@ echo "История версий:"
 # Первое сохранение существующего поста должно унести прежнюю версию в историю.
 CSRF="$(curl -s -b "$JAR" "$BASE/admin/posts/edit/?file=hello.md" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//; s/"//')"
 curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/save/" \
-    --data-urlencode "csrf=$CSRF" --data-urlencode "file=hello.md" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode "file=hello.md" --data-urlencode "edit_version=$(php -r 'echo hash_file("sha256", $argv[1]);' "$TMP/content/posts/hello.md")" \
     --data-urlencode "title=Привет мир" --data-urlencode "slug=hello" \
     --data-urlencode "category=novosti" --data-urlencode "status=published" \
     --data-urlencode "date=2026-01-01" --data-urlencode "content=Текст после первой правки."
@@ -439,7 +462,7 @@ check "восстановление без CSRF → 403"     403 -b "$JAR" -X PO
 
 CSRF="$(curl -s -b "$JAR" "$BASE/admin/posts/edit/?file=hello.md" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//; s/"//')"
 curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/restore/" \
-    --data-urlencode "csrf=$CSRF" --data-urlencode "file=hello.md" --data-urlencode "rev=$REV_ID"
+    --data-urlencode "csrf=$CSRF" --data-urlencode "file=hello.md" --data-urlencode "rev=$REV_ID" --data-urlencode "edit_version=$(php -r 'echo hash_file("sha256", $argv[1]);' "$TMP/content/posts/hello.md")"
 if grep -q 'Тело опубликованного поста' "$TMP/content/posts/hello.md"; then
     PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m восстановление вернуло прежний текст в файл\n'
 else
@@ -456,7 +479,7 @@ fi
 # Сначала правим черновик, чтобы история у него появилась.
 CSRF="$(curl -s -b "$JAR" "$BASE/admin/posts/edit/?file=draft.md" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//; s/"//')"
 curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/save/" \
-    --data-urlencode "csrf=$CSRF" --data-urlencode "file=draft.md" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode "file=draft.md" --data-urlencode "edit_version=$(php -r 'echo hash_file("sha256", $argv[1]);' "$TMP/content/posts/draft.md")" \
     --data-urlencode "title=Черновик" --data-urlencode "slug=secret-draft" \
     --data-urlencode "status=draft" --data-urlencode "date=2026-01-01" \
     --data-urlencode "content=Черновик после правки."
@@ -885,6 +908,8 @@ check "обслуживание: админ проходит → 200"   200 -b "
 
 
 echo "Планировщик бэкапов:"
+curl -s -b "$JAR" "$BASE/admin/backups/" > "$TMP/backup-legacy-warning.html"
+if grep -Eq "ZIP-архивы в /backups/ могут быть доступны|ZIP archives in /backups/ may be accessible" "$TMP/backup-legacy-warning.html"; then PASS=$((PASS+1)); printf '  ✓ предупреждение о старых ZIP в веб-корне\n'; else FAIL=$((FAIL+1)); printf '  ✗ предупреждение о старых ZIP отсутствует\n'; fi
 check "расписание без CSRF → 403"  403 -b "$JAR" -X POST "$BASE/admin/backups/schedule/"
 CSRF_B="$(curl -s -b "$JAR" "$BASE/admin/backups/" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//; s/"//')"
 cfgValue() { php -r '$c = json_decode(preg_replace("/^<\?php.*?\?>/s", "", file_get_contents($argv[1])), true); echo (string)($c[$argv[2]] ?? "");' "$TMP/config.php" "$1"; }
@@ -922,6 +947,326 @@ if php -r 'echo (int)(strpos(file_get_contents($argv[1]), "PHP_SAPI !== \x27cli\
     PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m cron.php отказывается работать не из CLI\n'
 else
     FAIL=$((FAIL + 1)); printf '  \033[31m✗ в cron.php нет запрета на запуск из веба\033[0m\n'
+fi
+
+echo "P0 — защита данных и прав:"
+php -r 'require $argv[1]."/system/DataFile.php"; DataFile::update($argv[1]."/config",fn($c)=>array_merge($c,["maintenance_mode"=>false]));' "$TMP"
+mark() {
+    local description="$1"; shift
+    if "$@"; then
+        PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m %s\n' "$description"
+    else
+        FAIL=$((FAIL + 1)); printf '  \033[31m✗ %s\n' "$description"
+    fi
+}
+CSRF="$(curl -s -b "$JAR" "$BASE/admin/posts/new/" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//; s/"//')"
+for slug in p0-first p0-last; do
+    curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/pages/save/" \
+        --data-urlencode "csrf=$CSRF" --data-urlencode "title=$slug" --data-urlencode "slug=$slug" \
+        --data-urlencode "status=published" --data-urlencode "content=$slug-unique-body"
+done
+cp "$TMP/content/pages/p0-first.md" "$TMP/p0-first.before"
+cp "$TMP/content/pages/p0-last.md" "$TMP/p0-last.before"
+VER_FIRST="$(php -r 'echo hash_file("sha256",$argv[1]);' "$TMP/content/pages/p0-first.md")"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/pages/save/" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode "file=p0-first.md" --data-urlencode "edit_version=$VER_FIRST" \
+    --data-urlencode "title=collision" --data-urlencode "slug=p0-last" --data-urlencode "content=overwritten"
+mark "коллизия: исходная страница сохранена" cmp -s "$TMP/content/pages/p0-first.md" "$TMP/p0-first.before"
+mark "коллизия: целевая страница сохранена" cmp -s "$TMP/content/pages/p0-last.md" "$TMP/p0-last.before"
+
+# Выбор страницы главной и последующий перевод в черновик с прогретым кешем.
+php -r 'require $argv[1]."/system/DataFile.php"; DataFile::update($argv[1]."/config",fn($c)=>array_merge($c,["homepage"=>"p0-first","cache_enabled"=>true]));' "$TMP"
+curl -s "$BASE/" > "$TMP/p0-home-before.html"
+mark "опубликованная главная видна" grep -q 'p0-first-unique-body' "$TMP/p0-home-before.html"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/pages/save/" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode "file=p0-first.md" --data-urlencode "edit_version=$VER_FIRST" \
+    --data-urlencode "title=p0-first" --data-urlencode "slug=p0-first" --data-urlencode "status=draft" \
+    --data-urlencode "content=p0-private-marker"
+mark "нельзя снять с публикации выбранную главную" cmp -s "$TMP/content/pages/p0-first.md" "$TMP/p0-first.before"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/pages/delete/" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode "file=p0-first.md"
+mark "нельзя удалить выбранную главную" test -f "$TMP/content/pages/p0-first.md"
+# Внешняя правка не должна раскрывать черновик даже при некорректном значении настроек.
+php -r 'require $argv[1]."/system/FrontmatterParser.php"; require $argv[1]."/system/FrontmatterSerializer.php"; $file=$argv[1]."/content/pages/p0-first.md"; $p=FrontmatterParser::parse(file_get_contents($file)); $p["meta"]["status"]="draft"; file_put_contents($file, FrontmatterSerializer::serialize($p["meta"],"p0-private-marker"));' "$TMP"
+check "снятая страница по собственному URL → 404" 404 "$BASE/p0-first/"
+curl -s "$BASE/" > "$TMP/p0-home-after.html"
+mark "главная не раскрывает текст черновика" test -z "$(grep -E 'p0-private-marker|p0-first-unique-body' "$TMP/p0-home-after.html")"
+
+# Старая форма с тем же исходным хешем не возвращает опубликованный статус.
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/pages/save/" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode "file=p0-first.md" --data-urlencode "edit_version=$VER_FIRST" \
+    --data-urlencode "title=p0-first" --data-urlencode "slug=p0-first" --data-urlencode "status=published" \
+    --data-urlencode "content=stale-marker"
+mark "устаревшая форма не перезаписала более свежий текст" grep -q 'p0-private-marker' "$TMP/content/pages/p0-first.md"
+check "устаревшая форма не опубликовала черновик" 404 "$BASE/p0-first/"
+
+# Создание с уже занятым логином не меняет запись.
+cp "$TMP/users/petya.php" "$TMP/p0-petya.before"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/users/save/" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode "username=PETYA" --data-urlencode "display_name=Replacement" \
+    --data-urlencode "role=admin" --data-urlencode "active=1" --data-urlencode "password=another12345"
+mark "новый пользователь не перезаписывает существующий логин" cmp -s "$TMP/users/petya.php" "$TMP/p0-petya.before"
+
+P0_JAR="$TMP/p0-petya-cookies.txt"
+P0_CSRF="$(curl -s -c "$P0_JAR" "$BASE/admin/" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//; s/"//')"
+curl -s -b "$P0_JAR" -c "$P0_JAR" -o /dev/null -X POST "$BASE/admin/" \
+    --data-urlencode "csrf=$P0_CSRF" --data-urlencode "username=petya" --data-urlencode "password=smoke12345"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/users/save/" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode "username=petya" --data-urlencode "original_username=petya" \
+    --data-urlencode "display_name=Petya" --data-urlencode "role=author"
+curl -s -b "$P0_JAR" "$BASE/admin/posts/" > "$TMP/p0-disabled.html"
+mark "отключённый пользователь видит форму входа" grep -q 'name="password"' "$TMP/p0-disabled.html"
+
+
+echo "P1 — кеш, XML, ссылки и предпросмотр:"
+cfgPatch() { php -r 'require $argv[1]."/system/DataFile.php"; $patch=json_decode($argv[2],true); if(!DataFile::update($argv[1]."/config",fn($c)=>array_merge($c,$patch)))exit(1);' "$TMP" "$1"; }
+cfgPatch '{"cache_enabled":true,"homepage":"","theme":"default","post_prefix":"","category_prefix":"","plugins":["rss","social-links","share-buttons"]}'
+cat > "$TMP/content/posts/p1-matrix.md" <<'MARKDOWN'
+---
+title: P1-MATRIX-A
+slug: p1-matrix
+category: p1-category
+status: published
+date: 2025-01-03
+tags: [синий, new york, c#, red, 2026]
+---
+P1-CONTENT-BODY
+MARKDOWN
+curl -fsS -D "$TMP/p1-public-headers" "$BASE/p1-category/p1-matrix/" > "$TMP/p1-post-before.html"
+mark "прогретая публикация видна" grep -q 'P1-MATRIX-A' "$TMP/p1-post-before.html"
+mark "динамическая страница запрещает внешний кэш" grep -qi '^Cache-Control: no-store, private' "$TMP/p1-public-headers"
+mark "динамическая страница запрещает кэш nginx" grep -qi '^X-Accel-Expires: 0' "$TMP/p1-public-headers"
+mark "динамическая страница не допускает повторную выдачу прокси" grep -qi '^Vary: \*' "$TMP/p1-public-headers"
+curl -fsS -D "$TMP/p1-warm-headers" "$BASE/p1-category/p1-matrix/" > /dev/null
+mark "запрет внешнего кэша сохраняется при попадании во внутренний" grep -qi '^Cache-Control: no-store, private' "$TMP/p1-warm-headers"
+curl -fsS -b "$JAR" -D "$TMP/p1-admin-headers" "$BASE/admin/" > /dev/null
+mark "админка запрещает кэш nginx" grep -qi '^X-Accel-Expires: 0' "$TMP/p1-admin-headers"
+mark "админка запрещает внешний кэш" grep -qi '^Cache-Control: no-store, private' "$TMP/p1-admin-headers"
+php -r '$f=$argv[1];$time=filemtime($f);file_put_contents($f,str_replace("P1-MATRIX-A","P1-MATRIX-B",file_get_contents($f)));touch($f,$time);' "$TMP/content/posts/p1-matrix.md"
+curl -fsS "$BASE/p1-category/p1-matrix/" > "$TMP/p1-post-after.html"
+mark "внешняя правка в том же размере и mtime видна сразу" grep -q 'P1-MATRIX-B' "$TMP/p1-post-after.html"
+for n in 1 2 3; do
+    curl -fsS -D "$TMP/p1-headers" -o "$TMP/p1-feed" "$BASE/p1-category/rss.xml"
+    mark "RSS рубрики Content-Type при запросе $n" grep -qi '^Content-Type: application/rss+xml' "$TMP/p1-headers"
+done
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/categories/save/" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode "version=$(structureVersion)" --data-urlencode 'from=p1-category' --data-urlencode 'slug=p1-category' --data-urlencode 'title=P1-RUBRIC-NAME'
+curl -fsS "$BASE/p1-category/rss.xml" > "$TMP/p1-feed"
+mark "RSS обновляет название рубрики сразу" grep -q 'P1-RUBRIC-NAME' "$TMP/p1-feed"
+php -r 'define("ROOT_DIR",$argv[1]);spl_autoload_register(fn($c)=>require ROOT_DIR."/system/$c.php");PluginManager::saveSettings("rss",["items"=>1]);' "$TMP"
+curl -fsS "$BASE/rss.xml" > "$TMP/p1-feed"
+mark "лимит RSS сразу 1" test "$(grep -c '<item>' "$TMP/p1-feed")" = 1
+php -r 'define("ROOT_DIR",$argv[1]);spl_autoload_register(fn($c)=>require ROOT_DIR."/system/$c.php");PluginManager::saveSettings("rss",["items"=>2]);' "$TMP"
+curl -fsS "$BASE/rss.xml" > "$TMP/p1-feed"
+mark "лимит RSS сразу 2" test "$(grep -c '<item>' "$TMP/p1-feed")" = 2
+php -r 'define("ROOT_DIR",$argv[1]);spl_autoload_register(fn($c)=>require ROOT_DIR."/system/$c.php");PluginManager::saveSettings("rss",["items"=>20]);' "$TMP"
+
+# Временная граница без изменения исходного файла.
+php -r 'require $argv[1]."/system/FrontmatterSerializer.php";file_put_contents($argv[1]."/content/posts/p1-scheduled.md",FrontmatterSerializer::serialize(["title"=>"P1-SCHEDULED-MARKER","slug"=>"p1-scheduled","category"=>"p1-category","status"=>"scheduled","date"=>date("Y-m-d"),"scheduled_date"=>date("Y-m-d H:i:s",time()+8)],"Scheduled"));' "$TMP"
+for endpoint in /p1-category/ /rss.xml /p1-category/rss.xml /sitemap.xml; do
+    curl -fsS "$BASE$endpoint" > "$TMP/p1-before-scheduled"
+    mark "$endpoint до публикации не раскрывает запись" test -z "$(grep -E 'p1-scheduled|P1-SCHEDULED-MARKER' "$TMP/p1-before-scheduled")"
+done
+check "прямой URL до времени публикации → 404" 404 "$BASE/p1-category/p1-scheduled/"
+sleep 9
+check "прямой URL после времени публикации → 200" 200 "$BASE/p1-category/p1-scheduled/"
+for endpoint in /p1-category/ /rss.xml /p1-category/rss.xml /sitemap.xml; do
+    curl -fsS "$BASE$endpoint" > "$TMP/p1-after-scheduled"
+    mark "$endpoint видит наступившую публикацию без правки файла" grep -q 'p1-scheduled' "$TMP/p1-after-scheduled"
+done
+
+for theme in default example journal deeno-author deeno-docs deeno-mag deeno-news; do
+    for prefix in 0 1; do
+        if [ "$prefix" = 0 ]; then cfgPatch "{\"theme\":\"$theme\",\"post_prefix\":\"\",\"category_prefix\":\"\"}"; else cfgPatch "{\"theme\":\"$theme\",\"post_prefix\":\"blog\",\"category_prefix\":\"category\"}"; fi
+        for tag in '%D1%81%D0%B8%D0%BD%D0%B8%D0%B9' 'new%20york' 'c%23' red 2026; do
+            check "тема $theme, префикс $prefix, тег $tag" 200 "$BASE/tag/$tag/"
+        done
+    done
+done
+cfgPatch '{"theme":"default","post_prefix":"blog","category_prefix":"category"}'
+curl -fsS "$BASE/about/" > "$TMP/p1-share.html"
+ENCODE_PAGE="$(php -r 'echo rawurlencode($argv[1]);' "$BASE/about/")"
+mark "поделиться страницей ведёт на её URL" grep -q "url=$ENCODE_PAGE" "$TMP/p1-share.html"
+curl -fsS "$BASE/blog/p1-category/p1-matrix/" > "$TMP/p1-share-post.html"
+ENCODE_POST="$(php -r 'echo rawurlencode($argv[1]);' "$BASE/blog/p1-category/p1-matrix/")"
+mark "поделиться постом ведёт на его URL" grep -q "url=$ENCODE_POST" "$TMP/p1-share-post.html"
+
+curl -fsS -b "$JAR" -X POST "$BASE/preview/" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode 'type=post' --data-urlencode 'title=P1 Preview' \
+    --data-urlencode 'slug=p1-preview' --data-urlencode 'category=p1-category' --data-urlencode 'date=2025-01-03' \
+    --data-urlencode 'tags=001, c#' --data-urlencode 'seo_title=P1-PREVIEW-SEO' --data-urlencode 'content=P1-PREVIEW-BODY' > "$TMP/p1-preview.html"
+mark "предпросмотр видит пользовательский SEO" grep -q 'P1-PREVIEW-SEO' "$TMP/p1-preview.html"
+mark "предпросмотр видит введённый текст" grep -q 'P1-PREVIEW-BODY' "$TMP/p1-preview.html"
+mark "предпросмотр видит дату из формы" grep -q '03.01.2025' "$TMP/p1-preview.html"
+mark "предпросмотр не создаёт материал" test -z "$(find "$TMP/content/posts" -name '*p1-preview*' -print)"
+
+# Дерево из 100 записей: обмен двух соседей меняет только их файлы.
+cfgPatch '{"article_order":"manual","category_order":"manual","theme":"deeno-docs"}'
+php -r 'define("ROOT_DIR",$argv[1]);spl_autoload_register(fn($c)=>require ROOT_DIR."/system/$c.php");$cm=new CategoryManager;for($c=0;$c<5;$c++){ $cat="p1-sort-".$c;$cm->save($cat,$cat,"",$c);for($i=0;$i<20;$i++) { $slug=$cat."-".$i;file_put_contents(ROOT_DIR."/content/posts/".$slug.".md",FrontmatterSerializer::serialize(["title"=>$slug,"slug"=>$slug,"status"=>"published","category"=>$cat,"position"=>$i],"fixture"));}}' "$TMP"
+fileState() { php -r '$out=[];foreach(glob($argv[1]."/content/posts/p1-sort-*.md") as $f) $out[basename($f)]=[hash_file("sha256",$f),fileinode($f)];echo json_encode($out);' "$TMP"; }
+fileState > "$TMP/p1-tree-before.json"
+TREE_VERSION="$(structureVersion)"
+SORT_DATA="{\"version\":\"$TREE_VERSION\",\"sections\":[{\"category\":\"p1-sort-0\",\"posts\":[{\"file\":\"p1-sort-0-0.md\",\"position\":1},{\"file\":\"p1-sort-0-1.md\",\"position\":0}]}]}"
+check "перестановка двух соседей → 200" 200 -b "$JAR" -X POST "$BASE/admin/reorder/" --data-urlencode "csrf=$CSRF" --data-urlencode "data=$SORT_DATA"
+fileState > "$TMP/p1-tree-after.json"
+mark "из 100 файлов изменились ровно 2" php -r '$a=json_decode(file_get_contents($argv[1]),true);$b=json_decode(file_get_contents($argv[2]),true);$diff=[];foreach($a as $k=>$v)if($v!==$b[$k])$diff[]=$k;sort($diff);if($diff!==["p1-sort-0-0.md","p1-sort-0-1.md"])exit(1);' "$TMP/p1-tree-before.json" "$TMP/p1-tree-after.json"
+check "конкурирующая перестановка со старой версией → 409" 409 -b "$JAR" -X POST "$BASE/admin/reorder/" --data-urlencode "csrf=$CSRF" --data-urlencode "data=$SORT_DATA"
+TREE_VERSION="$(structureVersion)"
+SORT_DATA="{\"version\":\"$TREE_VERSION\",\"sections\":[{\"category\":\"p1-sort-0\",\"posts\":[{\"file\":\"p1-sort-0-0.md\",\"position\":1},{\"file\":\"p1-sort-0-1.md\",\"position\":0}]}]}"
+check "повтор порядка с актуальной версией → 200" 200 -b "$JAR" -X POST "$BASE/admin/reorder/" --data-urlencode "csrf=$CSRF" --data-urlencode "data=$SORT_DATA"
+fileState > "$TMP/p1-tree-repeat.json"
+mark "повтор не переписывает файлы" cmp -s "$TMP/p1-tree-after.json" "$TMP/p1-tree-repeat.json"
+chmod 0444 "$TMP/content/posts/p1-sort-0-1.md"
+TREE_VERSION="$(structureVersion)"
+SORT_DATA="{\"version\":\"$TREE_VERSION\",\"sections\":[{\"category\":\"p1-sort-0\",\"posts\":[{\"file\":\"p1-sort-0-0.md\",\"position\":0},{\"file\":\"p1-sort-0-1.md\",\"position\":1}]}]}"
+check "недоступная статья останавливает перестановку → 409" 409 -b "$JAR" -X POST "$BASE/admin/reorder/" --data-urlencode "csrf=$CSRF" --data-urlencode "data=$SORT_DATA"
+chmod 0644 "$TMP/content/posts/p1-sort-0-1.md"
+fileState > "$TMP/p1-tree-failed.json"
+mark "при ошибке все файлы дерева остались прежними" cmp -s "$TMP/p1-tree-after.json" "$TMP/p1-tree-failed.json"
+
+# Права третьей роли и применение новой роли без повторного входа.
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/users/save/" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode 'username=p1-editor' --data-urlencode 'display_name=Editor' \
+    --data-urlencode 'role=editor' --data-urlencode 'active=1' --data-urlencode 'password=editor12345'
+EDITOR_JAR="$TMP/p1-editor-cookies"
+EDITOR_CSRF="$(curl -s -c "$EDITOR_JAR" "$BASE/admin/" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//;s/"//')"
+curl -s -b "$EDITOR_JAR" -c "$EDITOR_JAR" -o /dev/null -X POST "$BASE/admin/" \
+    --data-urlencode "csrf=$EDITOR_CSRF" --data-urlencode 'username=p1-editor' --data-urlencode 'password=editor12345'
+for route in pages categories structure; do check "editor: $route доступен" 200 -b "$EDITOR_JAR" "$BASE/admin/$route/"; done
+for route in users plugins themes backups; do check "editor: $route закрыт" 403 -b "$EDITOR_JAR" "$BASE/admin/$route/"; done
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/users/save/" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode 'username=p1-editor' --data-urlencode 'original_username=p1-editor' \
+    --data-urlencode 'role=author' --data-urlencode 'active=1' --data-urlencode 'display_name=Editor'
+check "editor после понижения: категории закрыты без повторного входа" 403 -b "$EDITOR_JAR" "$BASE/admin/categories/"
+
+# P2: real result slices and navigation in all bundled themes.
+cfgPatch '{"cache_enabled":false,"homepage":"p2matrix-page","post_prefix":"","category_prefix":"","posts_per_page":10,"theme":"default"}'
+php -r 'define("ROOT_DIR",$argv[1]);require ROOT_DIR."/system/FrontmatterSerializer.php";
+for($i=0;$i<50;$i++){ $slug="p2matrix-post-".$i; file_put_contents(ROOT_DIR."/content/posts/$slug.md",FrontmatterSerializer::serialize(["title"=>"p2matrix ".$i,"slug"=>$slug,"status"=>"published","category"=>"p2matrix-cat","author"=>"p1-editor","tags"=>["p2matrix-tag"],"date"=>"2024-01-01"],"fixture")); }
+foreach(["published"=>"page","draft"=>"draft"] as $status=>$suffix) file_put_contents(ROOT_DIR."/content/pages/p2matrix-$suffix.md",FrontmatterSerializer::serialize(["title"=>"p2matrix $suffix","status"=>$status],"fixture"));
+file_put_contents(ROOT_DIR."/content/posts/p2matrix-private.md",FrontmatterSerializer::serialize(["title"=>"p2matrix private","status"=>"draft","author"=>"admin"],"private"));' "$TMP"
+
+resultIds() {
+    php -r '$html=file_get_contents($argv[1]);preg_match("~<main\\b[^>]*>(.*?)</main>~s",$html,$main);preg_match_all("~href=\"[^\"]*/(p2matrix-post-[0-9]+|p2matrix-page)/\"~",$main[1]??"",$m);$ids=array_unique($m[1]);sort($ids);echo implode("\n",$ids);' "$1"
+}
+verifySearch() {
+    local first second
+    first="$(resultIds "$TMP/p2-search-first.html")"
+    second="$(resultIds "$TMP/p2-search-second.html")"
+    [ "$(printf '%s\n' "$first" | wc -l | tr -d ' ')" = 50 ] &&
+        [ -n "$second" ] && [ "$(printf '%s\n' "$second" | wc -l | tr -d ' ')" = 1 ] &&
+        ! printf '%s\n' "$first" | grep -Fxq "$second" &&
+        grep -q 'p2matrix.*page=2' "$TMP/p2-search-first.html" &&
+        ! grep -q 'p2matrix-private' "$TMP/p2-search-first.html"
+}
+for theme in default example journal deeno-author deeno-docs deeno-mag deeno-news; do
+    cfgPatch "{\"theme\":\"$theme\"}"
+    curl -s "$BASE/search/?q=p2matrix" > "$TMP/p2-search-first.html"
+    curl -s "$BASE/search/?q=p2matrix&page=2" > "$TMP/p2-search-second.html"
+    mark "P2 $theme: 50 + 1 результат, без дублей и черновика" verifySearch
+    check "P2 $theme: третья страница поиска → 404" 404 "$BASE/search/?q=p2matrix&page=3"
+    curl -s "$BASE/page/2/" > "$TMP/p2-home-second.html"
+    mark "P2 $theme: назад к ленте /page/1/" grep -q "href=\"$BASE/page/1/\"" "$TMP/p2-home-second.html"
+    for route in p2matrix-cat tag/p2matrix-tag author/p1-editor 2024; do
+        curl -s "$BASE/$route/" > "$TMP/p2-filter-first.html"
+        curl -s "$BASE/$route/page/2/" > "$TMP/p2-filter-second.html"
+        mark "P2 $theme: фильтр $route показывает 10 записей" test "$(resultIds "$TMP/p2-filter-first.html" | awk 'NF{n++}END{print n+0}')" = 10
+        mark "P2 $theme: фильтр $route, следующая страница без дублей" test "$( (resultIds "$TMP/p2-filter-first.html"; printf '\n'; resultIds "$TMP/p2-filter-second.html") | sort -u | awk 'NF{n++}END{print n+0}')" = 20
+    done
+done
+# Lookup has a server-side role boundary, not just a hidden client item.
+curl -s -b "$EDITOR_JAR" "$BASE/admin/lookup/?kind=jump&q=p2matrix" > "$TMP/p2-author-lookup.json"
+mark "P2 автор: 50 своих записей, чужой черновик и страницы исключены" php -r '$r=json_decode(file_get_contents($argv[1]),true);if(($r["total"]??0)!==50 || count($r["items"]??[])!==50)exit(1);foreach($r["items"] as $item)if(!str_contains($item["url"],"p2matrix-post-"))exit(1);' "$TMP/p2-author-lookup.json"
+curl -s -b "$JAR" "$BASE/admin/lookup/?kind=jump&q=p2matrix&page=2" > "$TMP/p2-admin-lookup.json"
+mark "P2 админ: пагинация палитры включает все 53 материала" php -r '$r=json_decode(file_get_contents($argv[1]),true);if(($r["total"]??0)!==53 || count($r["items"]??[])!==3)exit(1);' "$TMP/p2-admin-lookup.json"
+curl -s -b "$JAR" "$BASE/admin/lookup/?kind=related&q=p2matrix&except=p2matrix-post-0.md" > "$TMP/p2-related.json"
+mark "P2 связи: 49 опубликованных записей без текущей" php -r '$r=json_decode(file_get_contents($argv[1]),true);if(($r["total"]??0)!==49)exit(1);foreach($r["items"] as $item)if($item["slug"]==="p2matrix-post-0.md"||$item["slug"]==="p2matrix-private.md")exit(1);' "$TMP/p2-related.json"
+
+# Market P1: published work, immutable review links, trash.
+cfgPatch '{"theme":"default","cache_enabled":true}'
+cat > "$TMP/content/posts/market-p1.md" <<'EOF'
+---
+title: Market P1
+slug: market-p1
+status: published
+author: admin
+date: 2026-01-01
+---
+MARKET-PUBLIC-100
+EOF
+WF=market-p1.md
+PUBLIC="$BASE/posts/market-p1/"
+EDIT="$BASE/admin/posts/edit/?file=$WF"
+WVER="$(php -r 'echo hash_file("sha256",$argv[1]);' "$TMP/content/posts/$WF")"
+CSRF="$(curl -s -b "$JAR" "$EDIT" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//;s/"//')"
+mark "Market: editor offers working status" bash -c 'curl -s -b "$1" "$2" | grep -q "value=\"working\""' _ "$JAR" "$EDIT"
+curl -s "$PUBLIC" > "$TMP/market-public.html"
+mark "Market: published original visible" grep -q MARKET-PUBLIC-100 "$TMP/market-public.html"
+marketSave() {
+    curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/save/" \
+        --data-urlencode "csrf=$CSRF" --data-urlencode "file=$WF" --data-urlencode "edit_version=$WVER" \
+        --data-urlencode "work_version=$1" --data-urlencode "status=$2" --data-urlencode "content=$3" \
+        --data-urlencode 'title=Market P1' --data-urlencode 'slug=market-p1' --data-urlencode 'date=2026-01-01' --data-urlencode 'author=admin'
+}
+workVersion() {
+    curl -s -b "$JAR" "$EDIT" | grep -oE 'name="work_version" value="[^"]*"' | sed 's/.*value="//;s/"//'
+}
+marketSave '' working MARKET-WORK-120
+mark "Market: working save leaves published Markdown identical" test "$WVER" = "$(php -r 'echo hash_file("sha256",$argv[1]);' "$TMP/content/posts/$WF")"
+curl -s -b "$JAR" "$EDIT" > "$TMP/market-edit.html"
+mark "Market: editor loads saved working copy" grep -q MARKET-WORK-120 "$TMP/market-edit.html"
+mark "Market: working selected in editor" grep -q 'value="working" selected' "$TMP/market-edit.html"
+WV="$(workVersion)"
+mark "Market: working version recorded" test -n "$WV"
+marketSave '' working MARKET-STALE-999
+curl -s -b "$JAR" "$EDIT" > "$TMP/market-edit.html"
+mark "Market: stale editor cannot replace working changes" grep -q MARKET-WORK-120 "$TMP/market-edit.html"
+check "Market: author cannot issue link for someone else's post" 403 -b "$EDITOR_JAR" -X POST "$BASE/admin/posts/share/" --data-urlencode "csrf=$(curl -s -b "$EDITOR_JAR" "$BASE/admin/posts/" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//;s/"//')" --data-urlencode "file=$WF"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/share/" --data-urlencode "csrf=$CSRF" --data-urlencode "file=$WF" --data-urlencode "edit_version=$WVER" --data-urlencode "work_version=$WV" --data-urlencode share_action=create
+TOKEN="$(php -r 'require $argv[1]."/system/DataFile.php";echo DataFile::read($argv[1]."/content/working/posts/market-p1.md.php")["share"]["token"]??"";' "$TMP")"
+SHARE="$BASE/preview/shared/?type=post&file=$WF&token=$TOKEN"
+check "Market: review link available without login" 200 "$SHARE"
+curl -s -D "$TMP/market-share-headers" "$SHARE" > "$TMP/market-shared.html"
+mark "Market: review links are never cached" grep -qi 'Cache-Control: no-store' "$TMP/market-share-headers"
+mark "Market: review link shows saved copy" grep -q MARKET-WORK-120 "$TMP/market-shared.html"
+marketSave "$WV" working MARKET-WORK-130
+WV="$(workVersion)"
+curl -s "$SHARE" > "$TMP/market-shared.html"
+mark "Market: later edit does not alter shared copy" grep -q MARKET-WORK-120 "$TMP/market-shared.html"
+curl -s "$PUBLIC" > "$TMP/market-public.html"
+mark "Market: visitors still see original in warm cache" grep -q MARKET-PUBLIC-100 "$TMP/market-public.html"
+marketSave "$WV" published MARKET-WORK-130
+curl -s "$PUBLIC" > "$TMP/market-public.html"
+mark "Market: publication replaces public content" grep -q MARKET-WORK-130 "$TMP/market-public.html"
+curl -s "$SHARE" > "$TMP/market-shared.html"
+mark "Market: published changes do not replace shared snapshot" grep -q MARKET-WORK-120 "$TMP/market-shared.html"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/share/" --data-urlencode "csrf=$CSRF" --data-urlencode "file=$WF" --data-urlencode share_action=revoke
+check "Market: revoked review link returns 404" 404 "$SHARE"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/delete/" --data-urlencode "csrf=$CSRF" --data-urlencode "file=$WF"
+check "Market: deleted post no longer public" 404 "$PUBLIC"
+TRASH_ID="$(php -r 'require $argv[1]."/system/DataFile.php";foreach(glob($argv[1]."/content/trash/*/item.php") as $p)if((DataFile::read($p)["file"]??"")==="market-p1.md")echo basename(dirname($p));' "$TMP")"
+mark "Market: deleted post retains history" test -d "$TMP/content/trash/$TRASH_ID/history"
+check "Market: trash view available to admin" 200 -b "$JAR" "$BASE/admin/trash/"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/recover/" --data-urlencode "csrf=$CSRF" --data-urlencode "id=$TRASH_ID"
+mark "Market: restoration recovers history" test -d "$TMP/content/revisions/posts/market-p1"
+mark "Market: recovered original is a draft" grep -q 'status: draft' "$TMP/content/posts/$WF"
+check "Market: recovered draft is private" 404 "$PUBLIC"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/delete/" --data-urlencode "csrf=$CSRF" --data-urlencode "file=$WF"
+TRASH_ID="$(php -r 'require $argv[1]."/system/DataFile.php";foreach(glob($argv[1]."/content/trash/*/item.php") as $p)if((DataFile::read($p)["file"]??"")==="market-p1.md")echo basename(dirname($p));' "$TMP")"
+ROLE_CSRF="$(curl -s -b "$EDITOR_JAR" "$BASE/admin/trash/" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//;s/"//')"
+check "Market: author cannot permanently delete" 403 -b "$EDITOR_JAR" -X POST "$BASE/admin/trash/purge/" --data-urlencode "csrf=$ROLE_CSRF" --data-urlencode "id=$TRASH_ID"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/users/save/" --data-urlencode "csrf=$CSRF" --data-urlencode username=p1-editor --data-urlencode original_username=p1-editor --data-urlencode role=editor --data-urlencode active=1 --data-urlencode display_name=Editor
+check "Market: promoted editor can open pages" 200 -b "$EDITOR_JAR" "$BASE/admin/pages/"
+check "Market: editor cannot permanently delete" 403 -b "$EDITOR_JAR" -X POST "$BASE/admin/trash/purge/" --data-urlencode "csrf=$ROLE_CSRF" --data-urlencode "id=$TRASH_ID"
+mark "Market: denied permanent deletes leave item intact" test -f "$TMP/content/trash/$TRASH_ID/material.md"
+check "Market: admin permanent delete requires CSRF" 403 -b "$JAR" -X POST "$BASE/admin/trash/purge/" --data-urlencode "id=$TRASH_ID"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/trash/purge/" --data-urlencode "csrf=$CSRF" --data-urlencode "id=$TRASH_ID"
+mark "Market: permanent delete removes material and history" test ! -d "$TMP/content/trash/$TRASH_ID"
+check "Market: purged material cannot be restored" 403 -b "$JAR" -X POST "$BASE/admin/posts/recover/" --data-urlencode "csrf=$CSRF" --data-urlencode "id=$TRASH_ID"
+
+
+if grep -E 'PHP (Warning|Deprecated|Fatal error|Parse error|Notice)' "$TMP/server.log"; then
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ PHP server diagnostics\033[0m\n'
 fi
 
 echo ""

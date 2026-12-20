@@ -50,9 +50,18 @@ if ($action === 'media') {
         adminRedirect($adminBase . 'media/?' . ($ok ? 'deleted=1' : 'error=1'));
     }
 
+    $query = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+    $items = $media->all();
+    if ($query !== '') {
+        $items = array_values(array_filter($items, fn($item) => mb_stripos($item['name'], $query) !== false));
+    }
+    $total = count($items);
+    $lastPage = max(1, (int)ceil($total / 50));
+    $page = max(1, min($lastPage, (int)($_GET['page'] ?? 1)));
     adminRender('media', $common + [
         'title'   => t('Медиа'),
-        'items'   => $media->all(),
+        'items'   => array_slice($items, ($page - 1) * 50, 50),
+        'query' => $query, 'page' => $page, 'lastPage' => $lastPage, 'total' => $total,
         'deleted' => isset($_GET['deleted']),
         'error'   => isset($_GET['error']),
     ]);

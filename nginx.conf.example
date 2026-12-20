@@ -15,16 +15,13 @@ location / {
 }
 
 # Служебные файлы и каталоги — закрыты (аналог .htaccess)
-location ~* \.(md|json|log|key)$ { deny all; }
-location ^~ /cache/   { deny all; }
-location ^~ /system/  { deny all; }
-location ^~ /users/   { deny all; }
-location ^~ /content/ { deny all; }
-location ^~ /backups/ { deny all; }
+location ~* ^/(cache|system|users|content|backups|admin/views)(/|$) { deny all; }
+location ~ /[.](?!well-known(/|$)) { deny all; }
+location ~* [.](md|json|log|key|lock)$ { deny all; }
+location ~* ^/media/.*[.](php|phtml|php[0-9]|phar|cgi|pl|py)([.]|$) { deny all; }
 
 # Медиатека: только статика, PHP внутри не исполняется
-location ^~ /media/ {
-    location ~ \.php$ { deny all; }
+location /media/ {
     try_files $uri =404;
     expires 30d;
 }

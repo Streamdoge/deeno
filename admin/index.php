@@ -29,19 +29,36 @@ require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/icons.php';
 
 // Конфиг — guard-файл config.php; config.json читается как legacy (см. DataFile)
-[$config] = DataFile::readWithLegacy(ROOT_DIR . '/config');
+[$config, $configPath] = DataFile::readWithLegacy(ROOT_DIR . '/config');
+if ($configPath !== null && $config === null) {
+    Security::preventCaching();
+    http_response_code(500);
+    exit('Config is damaged or unreadable. Restore it from a verified backup.');
+}
 $config = is_array($config) ? $config : [];
 
 // Нет пользователей или конфига → CMS не установлена → в мастер (zero-config).
 // Путь строим от корня сайта: работает и при установке в подпапку
 if (is_file(ROOT_DIR . '/install.php')
     && (empty($config) || count(glob(ROOT_DIR . '/users/*.{php,json}', GLOB_BRACE) ?: []) === 0)) {
+    Security::preventCaching();
     $dir = str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/')));
     while (basename($dir) === 'admin') {
         $dir = dirname($dir);
     }
     header('Location: ' . rtrim($dir, '/') . '/install.php');
     exit;
+}
+
+if (array_key_exists('installed', $config) && $config['installed'] === false) {
+    Security::preventCaching();
+    http_response_code(503);
+    exit('Installation is incomplete. Check the configuration and users before resuming the setup.');
+}
+if ($config === []) {
+    Security::preventCaching();
+    http_response_code(500);
+    exit('Config not found.');
 }
 
 error_reporting(E_ALL);
@@ -56,6 +73,7 @@ PluginManager::loadEnabled($config);
 
 $security = new Security($config);
 $security->startSession();
+Security::preventCaching();
 
 // Content-Security-Policy: инлайн-скрипты только с nonce
 $cspNonce = base64_encode(random_bytes(16));
@@ -84,6 +102,23 @@ if ($security->currentUser() === null && empty($config['demo_mode'])) {
             ->record('auth.login', '', ['remember' => '1']);
     }
 }
+
+// Сначала блокировка сессии, затем общая блокировка записи сайта.
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'
+    && ($security->currentUser() !== null || ($_POST['do'] ?? '') === 'set')) {
+    if (!SiteLock::acquire()) {
+        http_response_code(503);
+        exit('Site data is unavailable for writing. Try again.');
+    }
+    [$freshConfig] = DataFile::readWithLegacy(ROOT_DIR . '/config');
+    if ($freshConfig === null) {
+        http_response_code(500);
+        exit('Config is damaged or unreadable.');
+    }
+    $config = $freshConfig;
+    $security->refreshUser();
+}
+
 
 $currentUser = $security->currentUser();
 $adminLang   = (string)($_SESSION['admin_lang'] ?? '');
@@ -153,19 +188,20 @@ $GLOBALS['ffcActivity'] = new ActivityLog($config, $user, $security->clientIp())
 // в конфиг пишется current_build, поэтому дальше проверка стоит один
 // version_compare. Демо-режим не трогаем — там конфиг менять нельзя.
 $migrated = [];
+$migrationError = false;
 if (!isDemoMode()) {
     $migrated = Migrator::run($config);
-    if ($migrated !== []) {
-        // Дальше по запросу нужен уже обновлённый конфиг (например, список плагинов)
-        [$fresh] = DataFile::readWithLegacy(ROOT_DIR . '/config');
-        if (is_array($fresh)) $config = $fresh;
-    }
+    [$fresh] = DataFile::readWithLegacy(ROOT_DIR . '/config');
+    if (is_array($fresh)) $config = $fresh;
+    $migrationError = $fresh === null || version_compare((string)($config['current_build'] ?? '0'), DEENO_VERSION, '<');
 }
 
 // Автобэкап по расписанию. Проверяем только на «Обзоре»: раз в сутки лишний
 // stat не жалко, а вот делать zip всего сайта на каждой странице панели —
 // жалко. Настоящий крон (system/cron.php) не мешает этому и наоборот.
 if ($action === 'dashboard' && !isDemoMode()) {
+    TrashManager::prune();
+    MaterialDraft::prune();
     $autoBackup = (new BackupManager($config))->runScheduled();
     if (isset($autoBackup['file'])) {
         activityLog('backup.created', (string)$autoBackup['file'], ['auto' => '1']);
@@ -189,8 +225,9 @@ if (isDemoMode() && $isPost) {
     $demoBlocked = [
         // archive убрал бы демо-пост с публичной витрины — это не правка своего
         // черновика, а изменение того, что видят остальные гости
-        'posts'      => ['delete', 'archive'],
-        'pages'      => ['delete'],
+        'posts'      => ['delete', 'archive', 'recover', 'share'],
+        'pages'      => ['delete', 'recover', 'share'],
+        'trash'      => ['purge'],
         'categories' => ['create', 'save', 'delete'],
         'users'      => ['save', 'delete'],
         'profile'    => [''],   // POST на /profile/ без sub — смена пароля/email
@@ -233,41 +270,29 @@ $common    = [
     'adminTheme' => $adminTheme,
     'demoMode'  => isDemoMode(),
     'migrated'  => $migrated,
+    'migrationError' => $migrationError,
+    'autoBackupError' => (string)($autoBackup['error'] ?? ''),
+    'currentBuild' => (string)($config['current_build'] ?? ''),
 ];
 
-// Джамп-бар (⌘K): контент + быстрые действия с учётом роли; счётчики для сайдбара.
-// Метаданные приходят из кэшированного индекса — полные тела не читаются.
-$role      = (string)($user['role'] ?? 'author');
-$jumpPosts = $cms->posts(0, ['status' => 'all']);
-if ($role === 'author') {
-    $me = (string)($user['username'] ?? '');
-    $jumpPosts = array_values(array_filter($jumpPosts, fn($p) => $p->author === $me));
+// Справочник открывается только по запросу из окна выбора.
+$role = (string)($user['role'] ?? 'author');
+if ($action === 'lookup' && !$isPost) {
+    require __DIR__ . '/routes/lookup.php';
+    exit;
 }
-$jumpPages = $role === 'author' ? [] : $cms->pages();
-
 $categoriesCount = 0;
-if ($role !== 'author') {
-    require_once __DIR__ . '/CategoryController.php';
-    $categoriesCount = count((new CategoryController($cms))->all());
+$postCount = 0;
+$pageCount = 0;
+if (!$isPost) {
+    $counts = $cms->adminPostCounts($role === 'author' ? (string)$user['username'] : null);
+    $postCount = array_sum($counts);
+    if ($role !== 'author') {
+        $pageCount = count($cms->pages());
+        $categoriesCount = count($counts + (new CategoryManager())->all());
+    }
 }
 
-$paletteItems = [];
-foreach ($jumpPosts as $p) {
-    $paletteItems[] = [
-        'title' => $p->title !== '' ? $p->title : $p->slug,
-        'url'   => $adminBase . 'posts/edit/?file=' . urlencode(basename($p->filePath)),
-        'group' => t('Посты'),
-        'meta'  => $p->status,
-    ];
-}
-foreach ($jumpPages as $p) {
-    $paletteItems[] = [
-        'title' => $p->title !== '' ? $p->title : $p->slug,
-        'url'   => $adminBase . 'pages/edit/?file=' . urlencode(basename($p->filePath)),
-        'group' => t('Страницы'),
-        'meta'  => $p->status,
-    ];
-}
 $paletteActions = [
     ['title' => t('+ Новый пост'), 'url' => $adminBase . 'posts/new/', 'group' => t('Действия'), 'meta' => ''],
 ];
@@ -276,6 +301,7 @@ if ($role !== 'author') {
     $paletteActions[] = ['title' => t('Категории'), 'url' => $adminBase . 'categories/', 'group' => t('Действия'), 'meta' => ''];
 }
 $paletteActions[] = ['title' => t('Медиа'), 'url' => $adminBase . 'media/', 'group' => t('Действия'), 'meta' => ''];
+$paletteActions[] = ['title' => t('Корзина'), 'url' => $adminBase . 'trash/', 'group' => t('Действия'), 'meta' => ''];
 if ($role === 'admin') {
     $paletteActions[] = ['title' => t('Пользователи'), 'url' => $adminBase . 'users/',    'group' => t('Действия'), 'meta' => ''];
     $paletteActions[] = ['title' => t('Плагины'),      'url' => $adminBase . 'plugins/',  'group' => t('Действия'), 'meta' => ''];
@@ -283,8 +309,8 @@ if ($role === 'admin') {
 }
 $paletteActions[] = ['title' => t('Открыть сайт'), 'url' => ($siteUrl ?: '') . '/', 'group' => t('Действия'), 'meta' => ''];
 
-$common['paletteItems'] = array_merge($paletteActions, $paletteItems);
-$common['navCounts']    = ['posts' => count($jumpPosts), 'pages' => count($jumpPages), 'categories' => $categoriesCount];
+$common['paletteItems'] = $paletteActions;
+$common['navCounts']    = ['posts' => $postCount, 'pages' => $pageCount, 'categories' => $categoriesCount];
 
 // ----------------------------------------------------------------
 // Диспетчер разделов
@@ -297,6 +323,7 @@ $routes = [
     'dashboard'  => 'dashboard',
     'posts'      => 'posts',
     'pages'      => 'posts',
+    'trash'      => 'posts',
     'categories' => 'categories',
     'reorder'    => 'reorder',
     'structure'  => 'structure',

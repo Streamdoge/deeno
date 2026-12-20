@@ -18,7 +18,7 @@ $scheduleLabels = [
 ?>
 
 <?php if (!empty($backupSaved)): ?>
-  <div class="alert alert--success" data-toast><?= e(t('Сохранено.')) ?></div>
+  <div class="alert alert--success" data-toast><?= e(t('Сохранено')) ?></div>
 <?php endif; ?>
 <?php if (!empty($backupOk)): ?>
   <div class="alert alert--success" data-toast><?= e(t('Бэкап создан.')) ?></div>
@@ -26,6 +26,10 @@ $scheduleLabels = [
   <div class="alert alert--success" data-toast><?= e(t('Бэкап удалён.')) ?></div>
 <?php elseif ($backupErr !== ''): ?>
   <div class="alert alert--danger" data-toast><?= e(t('Не удалось создать бэкап:')) ?> <?= e($backupErr) ?></div>
+<?php endif; ?>
+
+<?php if (!empty($legacyArchives)): ?>
+  <div class="alert alert--danger"><?= e(t('ZIP-архивы в /backups/ могут быть доступны по прямым ссылкам. Перенесите их в каталог вне веб-корня.')) ?></div>
 <?php endif; ?>
 
 <div class="filters">
@@ -73,13 +77,15 @@ $scheduleLabels = [
     <tbody>
       <?php foreach ($backupsList as $b): ?>
         <tr>
-          <td class="table__title"><?= e($b['name']) ?></td>
+          <td class="table__title"><?= e($b['name']) ?>
+            <?php if (empty($b['verified'])): ?><span class="muted"> — <?= e(t('Не проверен')) ?></span><?php endif; ?>
+          </td>
           <td class="muted"><?= e(number_format($b['size'] / 1048576, 1, '.', ' ')) ?> <?= e(t('МБ')) ?></td>
           <td class="muted"><?= e(date('d.m.Y H:i', $b['mtime'])) ?></td>
           <td class="table__actions">
             <a class="btn btn--small btn--secondary" title="<?= e(t('Скачать')) ?>"
                href="<?= e($adminBase) ?>backups/download/?file=<?= e(urlencode($b['name'])) ?>"><?= icon('download') ?></a>
-            <button type="button" class="btn btn--small btn--danger js-backup-delete"
+            <button type="button" class="btn btn--small btn--danger js-backup-delete" aria-label="<?= e(t('Удалить')) ?>"
                     data-file="<?= e($b['name']) ?>" data-title="<?= e($b['name']) ?>"
                     title="<?= e(t('Удалить')) ?>"><?= icon('trash') ?></button>
           </td>

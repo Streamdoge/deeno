@@ -48,6 +48,8 @@ if ($action === 'profile') {
                     // отметку входа, чтобы она была свежее отметки смены.
                     if ($p1 !== '') {
                         $_SESSION['login_time'] = time();
+                        $_SESSION['password_hash'] = hash('sha256', (string)$me['password']);
+                        $_SESSION['auth_version'] = (string)$me['auth_version'];
                     }
                     // Свой профиль — то же событие, что и правка из «Пользователей»,
                     // с пометкой, что человек редактировал себя

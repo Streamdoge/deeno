@@ -37,7 +37,7 @@ class SeoManager
         $description = $isPost
             ? ($post->seoDescription !== '' ? $post->seoDescription : $this->excerptText($post))
             : ((string)($ctx['description'] ?? '') !== '' ? (string)$ctx['description'] : $this->siteDescription);
-        $url       = $this->currentUrl();
+        $url       = $isPost && !empty($ctx['preview']) ? $post->url() : $this->currentUrl();
         $canonical = $isPost && $post->canonical !== '' ? $post->canonical : $url;
         $noindex   = ($isPost && $post->seoNoindex) || !empty($ctx['noindex']);
 

@@ -18,6 +18,7 @@ if (version_compare(PHP_VERSION, '8.0', '<')) {
 }
 
 define('ROOT_DIR', __DIR__);
+require_once ROOT_DIR . '/system/version.php';
 spl_autoload_register(function (string $class): void {
     $file = ROOT_DIR . '/system/' . $class . '.php';
     if (file_exists($file)) {
@@ -33,12 +34,24 @@ function usersExist(): bool
     return count(glob(ROOT_DIR . '/users/*.{php,json}', GLOB_BRACE) ?: []) > 0;
 }
 
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && !SiteLock::acquire()) {
+    http_response_code(503);
+    exit('Не удалось заблокировать данные сайта. Попробуйте ещё раз.');
+}
+
+[$existingConfig, $existingConfigPath] = DataFile::readWithLegacy(ROOT_DIR . '/config');
+if ($existingConfigPath !== null && $existingConfig === null) {
+    http_response_code(500);
+    exit('Config is damaged or unreadable. Restore it from a verified backup.');
+}
+
 if (usersExist()) {
     http_response_code(403);
     exit('deeno уже установлена. Удалите install.php с сервера.');
 }
 
 session_start();
+Security::preventCaching();
 if (empty($_SESSION['install_csrf'])) {
     $_SESSION['install_csrf'] = bin2hex(random_bytes(32));
 }
@@ -84,6 +97,7 @@ function environmentChecks(): array
         'session'  => ['fail', 'обязателен: вход в админку'],
         'mbstring' => ['fail', 'обязателен: кириллица'],
         'fileinfo' => ['warn', 'проверка типов загружаемых файлов'],
+        'dom'      => ['warn', 'безопасная обработка SVG'],
         'gd'       => ['warn', 'миниатюры и оптимизация фото'],
         'zip'      => ['warn', 'бэкапы и установка тем'],
     ];
@@ -92,6 +106,10 @@ function environmentChecks(): array
             ? ['Модуль ' . $m, 'ok', $why]
             : ['Модуль ' . $m . ' отсутствует', $level, $why];
     }
+
+    $out[] = function_exists('mail')
+        ? ['PHP mail()', 'ok', 'функция доступна, доставка не проверена']
+        : ['PHP mail() недоступна', 'warn', 'восстановление пароля по почте недоступно'];
 
     foreach (['content/posts', 'content/pages', 'users', 'media', 'cache', 'backups', 'system', '.'] as $dir) {
         $path = ROOT_DIR . '/' . $dir;
@@ -147,15 +165,13 @@ Options -Indexes
   Header set X-Content-Type-Options "nosniff"
   Header set Referrer-Policy "strict-origin-when-cross-origin"
   Header set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=HTTPS
-  # img-src с blob: обязателен: браузер применяет этот заголовок и CSP админки
-  # как пересечение, без blob: не открывается кадрирование фото при загрузке.
-  Header set Content-Security-Policy "default-src 'self' https: data: 'unsafe-inline'; img-src 'self' https: data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
   Header set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
   Header unset X-Powered-By
+  Header set Cache-Control "public, max-age=86400" env=DEENO_VERSIONED_ASSET
 </IfModule>
 
 # Запрет прямого доступа к .md и .json
-<FilesMatch "\\.(md|json)$">
+<FilesMatch "(?i)[.](md|json|log|key|lock)$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>
@@ -167,6 +183,15 @@ Options -Indexes
 
 RewriteEngine On
 RewriteBase /
+
+# Служебные каталоги закрыты, даже если FTP не перенёс вложенные .htaccess.
+RewriteRule ^(system|users|cache|content|backups|admin/views)(/|$) - [F,L,NC]
+RewriteRule (^|/)[.](?!well-known(/|$)) - [F,L,NC]
+RewriteRule ^media/.*[.](php|phtml|php[0-9]|phar|cgi|pl|py)([.]|$) - [F,L,NC]
+
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteCond %{QUERY_STRING} ^v=[0-9a-f]{12}$
+RewriteRule ^(admin/assets/|themes/[^/]+/assets/).*[.](css|js|woff2)$ - [E=DEENO_VERSIONED_ASSET:1]
 
 RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d
@@ -185,7 +210,11 @@ function probeHttpProtection(): array
 {
     $probeName = 'probe-' . bin2hex(random_bytes(6)) . '.json';
     $probeFile = ROOT_DIR . '/' . $probeName;
-    @file_put_contents($probeFile, '{"deeno_probe":"' . $probeName . '"}');
+    $probe = '{"deeno_probe":"' . $probeName . '"}';
+    if (@file_put_contents($probeFile, $probe) !== strlen($probe)) {
+        @unlink($probeFile);
+        return ['warn', 'HTTP-проверка защиты не выполнена', 'не удалось создать контрольный файл'];
+    }
     $result = probeUrl(detectSiteUrl() . '/' . $probeName, $probeName);
     @unlink($probeFile);
     return $result;
@@ -201,7 +230,7 @@ function probeUrl(string $url, string $marker): array
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT        => 4,
-            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_USERAGENT      => 'deeno-install-check',
         ]);
         $body = curl_exec($ch);
@@ -225,7 +254,10 @@ function probeUrl(string $url, string $marker): array
             : 'похоже, это nginx: отдайте хостеру блок из nginx.conf.example — исходники .md сейчас читаются снаружи';
         return ['warn', '.json/.md открыты по HTTP (' . $code . ')', $hint];
     }
-    return ['ok', '.json/.md закрыты снаружи (HTTP ' . ($code ?: '—') . ')', ''];
+    if (in_array($code, [403, 404], true) && is_string($body)) {
+        return ['ok', '.json/.md закрыты снаружи (HTTP ' . $code . ')', ''];
+    }
+    return ['warn', 'HTTP-проверка защиты не дала результата', 'HTTP ' . ($code ?: 'таймаут или ошибка соединения') . ' — проверьте вручную'];
 }
 
 function hasFailures(array $checks): bool
@@ -269,14 +301,17 @@ function performInstall(array $site, array $admin): ?string
         'logo' => '', 'favicon' => '', 'og_image' => '', 'media_max_width' => 2560,
         'media_quality' => 82, 'plugins' => ['rss', 'social-links'],
     ];
-    [$existing] = DataFile::readWithLegacy(ROOT_DIR . '/config');
+    [$existing, $existingPath] = DataFile::readWithLegacy(ROOT_DIR . '/config');
+    if ($existingPath !== null && $existing === null) {
+        return 'Конфигурация повреждена. Восстановите её из резервной копии.';
+    }
     $config = array_merge($defaults, is_array($existing) ? $existing : [], [
         'site_title'       => $site['title'],
         'site_description' => $site['description'],
         'site_url'         => rtrim($site['url'], '/'),
         'language'         => $site['language'],
         'timezone'         => $site['timezone'],
-        'installed'        => true,
+        'installed'        => false,
         // Новая установка уже соответствует текущей версии — миграции при
         // первом входе в админку гонять незачем (см. system/Migrator.php).
         'current_build'    => defined('DEENO_VERSION') ? DEENO_VERSION : '',
@@ -285,6 +320,11 @@ function performInstall(array $site, array $admin): ?string
     // Конфиг — guard-файл: закрыт снаружи даже без deny-правил сервера
     if (!DataFile::writeMigrating(ROOT_DIR . '/config', $config)) {
         return 'Не удалось записать config.php — проверьте права на корень сайта.';
+    }
+
+    Security::appSecret();
+    if (!Security::secretKeyOk()) {
+        return 'Не удалось сохранить секрет приложения — проверьте права на /system/.';
     }
 
     // Первый администратор (guard-файл, см. DataFile)
@@ -301,8 +341,11 @@ function performInstall(array $site, array $admin): ?string
         return 'Не удалось создать пользователя — проверьте права на /users/.';
     }
 
-    // Секрет приложения создаётся заранее, пока права точно есть
-    Security::appSecret();
+    $config['installed'] = true;
+    if (!DataFile::writeMigrating(ROOT_DIR . '/config', $config)) {
+        (new UserManager())->delete($admin['username']);
+        return 'Не удалось завершить установку — проверьте права на корень сайта.';
+    }
 
     return null;
 }
@@ -379,7 +422,7 @@ $adminUrl = (string)($_SESSION['install_admin_url'] ?? ($siteUrl . '/admin/'));
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <title>Установка — deeno</title>
-  <link rel="stylesheet" href="admin/assets/admin.css">
+  <link rel="stylesheet" href="<?= e(AssetVersion::url('admin/assets/admin.css', ROOT_DIR . '/admin/assets/admin.css')) ?>">
   <style>
     .install-card { width: min(560px, calc(100vw - 2rem)); }
     .install-steps { display: flex; gap: 6px; justify-content: center; margin: 4px 0 20px; }

@@ -27,9 +27,9 @@ $categoryManager = new CategoryManager(); // человекочитаемые н
   </section>
 <?php elseif (isset($searchQuery)): ?>
   <header class="list-header">
-    <p class="list-header__eyebrow">Поиск</p>
+    <p class="list-header__eyebrow"><?= $site->language === 'en' ? 'Search' : 'Поиск' ?></p>
     <h1 class="list-header__title">«<?= $e($searchQuery) ?>»</h1>
-    <p class="list-header__count">Найдено: <?= count($posts) ?></p>
+    <p class="list-header__count"><?= $site->language === 'en' ? 'Found:' : 'Найдено:' ?> <?= $total ?? count($posts) ?></p>
   </header>
 <?php elseif (isset($tag)): ?>
   <header class="list-header">
@@ -58,7 +58,7 @@ $categoryManager = new CategoryManager(); // человекочитаемые н
 
 <?php /* ── Сами карточки ── */ ?>
 <?php if (empty($posts)): ?>
-  <p class="list-empty"><?= isset($searchQuery) ? 'Ничего не найдено. Попробуйте другой запрос.' : 'Постов не найдено.' ?></p>
+  <p class="list-empty"><?= isset($searchQuery) ? ($site->language === 'en' ? 'Nothing found. Try another query.' : 'Ничего не найдено. Попробуйте другой запрос.') : 'Постов не найдено.' ?></p>
 <?php else: ?>
   <ul class="post-list">
     <?php foreach ($posts as $post): ?>
@@ -78,7 +78,7 @@ $categoryManager = new CategoryManager(); // человекочитаемые н
         <?php if (!empty($post->tags)): ?>
           <div class="post-card__tags">
             <?php foreach ($post->tags as $tag): ?>
-              <a href="<?= $e($site->url . '/tag/' . $tag . '/') ?>" class="tag"><?= $e($tag) ?></a>
+              <a href="<?= $e($site->url . '/tag/' . rawurlencode((string)$tag) . '/') ?>" class="tag"><?= $e($tag) ?></a>
             <?php endforeach; ?>
           </div>
         <?php endif; ?>
@@ -95,16 +95,8 @@ $categoryManager = new CategoryManager(); // человекочитаемые н
   <?php if (isset($total, $perPage) && $total > $perPage): ?>
     <?php
       $totalPages = (int)ceil($total / $perPage);
-      $base = $site->url . '/';
-      if (isset($author)) {
-          $base .= 'author/' . rawurlencode($author['username']) . '/';
-      } elseif (isset($archive)) {
-          $base .= $archive['year'] . '/' . ($archive['month'] !== null ? sprintf('%02d', $archive['month']) . '/' : '');
-      } elseif (isset($category) && $category !== '') {
-          $base = $site->categoryUrl($category);
-      }
-      $prevUrl = $currentPage > 2 ? $base . 'page/' . ($currentPage - 1) . '/' : $base;
-      $nextUrl = $base . 'page/' . ($currentPage + 1) . '/';
+      $prevUrl = $paginationUrl(max(1, $currentPage - 1));
+      $nextUrl = $paginationUrl($currentPage + 1);
     ?>
     <nav class="pagination" aria-label="Страницы">
       <span class="pagination__info">Страница <?= $currentPage ?> из <?= $totalPages ?></span>

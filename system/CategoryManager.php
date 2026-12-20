@@ -10,6 +10,7 @@ declare(strict_types=1);
 class CategoryManager
 {
     private string $base;
+    private static array $maps = [];
 
     public function __construct()
     {
@@ -19,8 +20,11 @@ class CategoryManager
 
     public function all(): array
     {
-        [$data] = DataFile::readWithLegacy($this->base);
-        return is_array($data) ? $data : [];
+        if (!isset(self::$maps[$this->base])) {
+            [$data] = DataFile::readWithLegacy($this->base);
+            self::$maps[$this->base] = is_array($data) ? $data : [];
+        }
+        return self::$maps[$this->base];
     }
 
     /** Метаданные категории с дефолтами: title = $slug, description = '',
@@ -44,21 +48,24 @@ class CategoryManager
         return isset($this->all()[$slug]);
     }
 
-    public function save(string $slug, string $title, string $description, int $position = 0, string $icon = ''): void
+    public function save(string $slug, string $title, string $description, int $position = 0, string $icon = '', string $moveFrom = ''): bool
     {
-        $all = $this->all();
-        $now = date('c');
-        $existing = $all[$slug] ?? null;
-        $all[$slug] = [
-            'title'       => $title !== '' ? $title : $slug,
-            'description' => $description,
-            'position'    => $position,
-            'icon'        => $icon,
-            // created сохраняется от первой записи, modified обновляется всегда
-            'created'     => (string)($existing['created'] ?? $now),
-            'modified'    => $now,
-        ];
-        DataFile::writeMigrating($this->base, $all);
+        unset(self::$maps[$this->base]);
+        return DataFile::update($this->base, function (array $all) use ($slug, $title, $description, $position, $icon, $moveFrom): array {
+            $now = date('c');
+            $existing = $all[$slug] ?? ($all[$moveFrom] ?? null);
+            if ($moveFrom !== '' && $moveFrom !== $slug) unset($all[$moveFrom]);
+            $all[$slug] = [
+                'title'       => $title !== '' ? $title : $slug,
+                'description' => $description,
+                'position'    => $position,
+                'icon'        => $icon,
+                // created сохраняется от первой записи, modified обновляется всегда
+                'created'     => (string)($existing['created'] ?? $now),
+                'modified'    => $now,
+            ];
+            return $all;
+        });
     }
 
     /**
@@ -85,24 +92,37 @@ class CategoryManager
         usort($slugs, function (string $a, string $b) use ($key): int {
             return ($key($a) <=> $key($b)) ?: strcmp($a, $b);
         });
-        return $slugs;
+        return array_map('strval', $slugs);
     }
 
     /** Только позиция (для drag-and-drop): не трогает остальные поля и modified. */
     public function setPosition(string $slug, int $position): void
     {
-        $all = $this->all();
-        if (!isset($all[$slug])) return; // только явные категории
-        $all[$slug]['position'] = $position;
-        DataFile::writeMigrating($this->base, $all);
+        unset(self::$maps[$this->base]);
+        DataFile::update($this->base, function (array $all) use ($slug, $position): array {
+            if (isset($all[$slug])) $all[$slug]['position'] = $position;
+            return $all;
+        });
     }
 
-    public function delete(string $slug): void
+    public function setPositions(array $positions): bool
     {
-        $all = $this->all();
-        if (isset($all[$slug])) {
+        if ($positions === []) return true;
+        unset(self::$maps[$this->base]);
+        return DataFile::update($this->base, function (array $all) use ($positions): array {
+            foreach ($positions as $slug => $position) {
+                if (isset($all[$slug])) $all[$slug]['position'] = $position;
+            }
+            return $all;
+        });
+    }
+
+    public function delete(string $slug): bool
+    {
+        unset(self::$maps[$this->base]);
+        return DataFile::update($this->base, function (array $all) use ($slug): array {
             unset($all[$slug]);
-            DataFile::writeMigrating($this->base, $all);
-        }
+            return $all;
+        });
     }
 }

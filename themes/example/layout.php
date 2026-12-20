@@ -58,7 +58,7 @@ $e = fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
     </nav>
 
     <form class="site-search" method="get" action="<?= $e($site->url . '/search/') ?>">
-      <input type="search" name="q" placeholder="Поиск…"
+      <input type="search" name="q" placeholder="<?= $site->language === 'en' ? 'Search…' : 'Поиск…' ?>"
              value="<?= $e((string)($searchQuery ?? '')) ?>">
     </form>
   </div>

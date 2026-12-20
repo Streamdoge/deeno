@@ -2,8 +2,11 @@ name: CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, "codex/release-readiness-*" ]
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -12,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.0', '8.1', '8.2', '8.3']
+        php: ['8.0', '8.1', '8.2', '8.3', '8.4', '8.5', '8.6']
 
     steps:
       - uses: actions/checkout@v5
@@ -30,10 +33,39 @@ jobs:
             | xargs -0 -n1 -P4 php -l
 
       - name: Run unit tests
-        run: php tests/run.php
+        shell: bash
+        run: |
+          php -d error_reporting=32767 tests/run.php 2>&1 | tee /tmp/deeno-unit.log
+          ! grep -E 'PHP (Warning|Notice|Deprecated|Fatal error|Parse error)' /tmp/deeno-unit.log
 
       - name: Run manager tests (sandbox)
-        run: php tests/managers.php
+        shell: bash
+        run: |
+          php -d error_reporting=32767 tests/managers.php 2>&1 | tee /tmp/deeno-managers.log
+          ! grep -E 'PHP (Warning|Notice|Deprecated|Fatal error|Parse error)' /tmp/deeno-managers.log
 
       - name: Run smoke tests (HTTP)
         run: bash tests/smoke.sh
+
+      - name: Run release lifecycle tests
+        run: bash tests/release.sh
+
+  browser:
+    name: Browser acceptance
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tests/browser
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, dom, json, gd, zip, fileinfo
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm test

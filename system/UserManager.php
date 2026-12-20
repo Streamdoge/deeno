@@ -88,7 +88,7 @@ class UserManager
         if (!preg_match('/^[a-z0-9_-]{1,64}$/', $username)) return false;
         if (!in_array((string)($user['role'] ?? ''), self::ROLES, true)) return false;
 
-        return DataFile::writeMigrating($this->usersDir . $username, $user);
+        return DataFile::update($this->usersDir . $username, fn(array $current) => $user);
     }
 
     /** Удалить пользователя */
@@ -97,22 +97,33 @@ class UserManager
         $username = strtolower($username);
         if (!preg_match('/^[a-z0-9_-]{1,64}$/', $username)) return false;
 
-        $ok = false;
-        foreach (['.php', '.json'] as $ext) {
-            $file = $this->usersDir . $username . $ext;
-            if (is_file($file)) $ok = @unlink($file) || $ok;
+        $lock = @fopen($this->usersDir . $username . '.lock', 'c');
+        if ($lock === false) return false;
+        try {
+            if (!flock($lock, LOCK_EX)) return false;
+            $ok = false;
+            foreach (['.json', '.php'] as $ext) {
+                $file = $this->usersDir . $username . $ext;
+                if (!is_file($file)) continue;
+                if (!@unlink($file)) return false;
+                $ok = true;
+            }
+            return $ok;
+        } finally {
+            fclose($lock);
         }
-        return $ok;
     }
 
     /** Обновить время последнего входа */
     public function touchLastLogin(string $username): void
     {
-        $user = $this->find($username);
-        if ($user !== null) {
+        $username = strtolower($username);
+        if (!preg_match('/^[a-z0-9_-]{1,64}$/', $username)) return;
+        DataFile::update($this->usersDir . $username, function (array $user): array|false {
+            if ($user === []) return false;
             $user['last_login'] = date('c');
-            $this->save($user);
-        }
+            return $user;
+        });
     }
 
     public static function hashPassword(string $password): string
@@ -133,6 +144,7 @@ class UserManager
     {
         $user['password']            = self::hashPassword($password);
         $user['password_changed_at'] = time();
+        $user['auth_version'] = bin2hex(random_bytes(16));
         // Смена пароля выгоняет и «запомненные» устройства: иначе увёденная
         // кука пережила бы смену пароля, ради которой всё и затевалось
         $user['remember'] = [];
