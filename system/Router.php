@@ -383,7 +383,7 @@ class Router
             return;
         }
         $perPage = 50;
-        $search = new SearchManager($this->cms);
+        $search = new SearchManager($this->cms, $this->cache);
         $result = $search->page($query, ($page - 1) * $perPage, $perPage);
         $posts = $result['posts'];
         $total = $result['total'];

@@ -36,6 +36,7 @@ spl_autoload_register(function (string $class): void {
 // Конфиг — guard-файл config.php (см. DataFile); config.json читается как legacy
 [$config, $configPath] = DataFile::readWithLegacy(ROOT_DIR . '/config');
 if ($configPath !== null && $config === null) {
+    Security::preventCaching();
     http_response_code(500);
     exit('Config is damaged or unreadable. Restore it from a verified backup.');
 }
@@ -46,6 +47,7 @@ if ($configPath !== null && $config === null) {
 $notInstalled = !is_array($config)
     || count(glob(ROOT_DIR . '/users/*.{php,json}', GLOB_BRACE) ?: []) === 0;
 if ($notInstalled && is_file(ROOT_DIR . '/install.php')) {
+    Security::preventCaching();
     $dir = str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/')));
     while (basename($dir) === 'admin') { // SCRIPT_NAME может указывать в /admin/
         $dir = dirname($dir);
@@ -54,10 +56,12 @@ if ($notInstalled && is_file(ROOT_DIR . '/install.php')) {
     exit;
 }
 if (is_array($config) && array_key_exists('installed', $config) && $config['installed'] === false) {
+    Security::preventCaching();
     http_response_code(503);
     exit('Installation is incomplete. Check the configuration and users before resuming the setup.');
 }
 if (!is_array($config)) {
+    Security::preventCaching();
     http_response_code(500);
     die('Config not found and install.php is missing. Re-upload install.php and open it.');
 }

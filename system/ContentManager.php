@@ -512,7 +512,7 @@ class ContentManager
                 }
             }
             $parts[] = [$file, $hash];
-            $index[] = ['file' => $file, 'meta' => $meta];
+            $index[] = ['file' => $file, 'meta' => $meta, 'hash' => $hash];
         }
         if ($reuse && $next !== $previous) {
             $this->cache->set('posts-index', 'file-digests-v1', $next);
@@ -527,6 +527,12 @@ class ContentManager
         $stat = @stat($file);
         if ($stat === false || $stat['ino'] <= 0 || $stat['ctime'] <= 0) return null;
         return [$stat['dev'], $stat['ino'], $stat['size'], $stat['mtime'], $stat['ctime']];
+    }
+
+    /** SHA-256 исходных файлов, соответствующих текущему индексу постов. */
+    public function postDigests(): array
+    {
+        return array_column($this->loadPostIndex(), 'hash', 'file');
     }
 
     /** Подпись учитывает и внешние правки с неизменившимся временем и размером. */

@@ -31,6 +31,7 @@ require_once __DIR__ . '/icons.php';
 // Конфиг — guard-файл config.php; config.json читается как legacy (см. DataFile)
 [$config, $configPath] = DataFile::readWithLegacy(ROOT_DIR . '/config');
 if ($configPath !== null && $config === null) {
+    Security::preventCaching();
     http_response_code(500);
     exit('Config is damaged or unreadable. Restore it from a verified backup.');
 }
@@ -40,6 +41,7 @@ $config = is_array($config) ? $config : [];
 // Путь строим от корня сайта: работает и при установке в подпапку
 if (is_file(ROOT_DIR . '/install.php')
     && (empty($config) || count(glob(ROOT_DIR . '/users/*.{php,json}', GLOB_BRACE) ?: []) === 0)) {
+    Security::preventCaching();
     $dir = str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/')));
     while (basename($dir) === 'admin') {
         $dir = dirname($dir);
@@ -49,10 +51,12 @@ if (is_file(ROOT_DIR . '/install.php')
 }
 
 if (array_key_exists('installed', $config) && $config['installed'] === false) {
+    Security::preventCaching();
     http_response_code(503);
     exit('Installation is incomplete. Check the configuration and users before resuming the setup.');
 }
 if ($config === []) {
+    Security::preventCaching();
     http_response_code(500);
     exit('Config not found.');
 }
