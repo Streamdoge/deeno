@@ -39,7 +39,7 @@ That's it. The wizard checks the environment and cleans up after itself.
 
 For a production site, use a security-supported, fully patched PHP version (PHP 8.4 or 8.5 are recommended), with `mbstring`, `session` and `json`. Enable `zip` for backups and theme/plugin installation, `fileinfo` and `dom` for media uploads, and `gd` for image optimization. Configure HTTPS and use the supplied `.htaccess` rules on Apache or the equivalent rules in `nginx.conf.example`. Check that direct HTTP access to `system/`, `users/`, `content/`, `cache/` and `backups/` is denied.
 
-Dynamic HTML responses use `Cache-Control: no-store, private` so that updated content and view counts remain accurate. Configure any hosting proxy or CDN to respect this directive. The internal deeno file cache remains available.
+Dynamic HTML responses send `Cache-Control: no-store, private`, `Vary: *` and `X-Accel-Expires: 0` to keep content and view counts current, including behind NGINX proxies. The internal deeno file cache remains available. If a hosting proxy is explicitly configured to ignore all of these headers, its cache policy needs to respect the application's response headers.
 
 ## Updating
 

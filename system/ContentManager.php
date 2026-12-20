@@ -475,35 +475,58 @@ class ContentManager
         if ($this->postIndex !== null) return $this->postIndex;
 
         $files = glob($this->postsDir . '*.md') ?: [];
-        $this->postsSignature = $this->filesSignature($files);
-        $sig = 'strings-v2:' . $this->postsSignature;
-
-        $index = $this->cache?->get('posts-index', $sig);
-        if (!is_array($index) || array_filter($index, fn($item) => !is_array($item)
-            || !is_string($item['file'] ?? null) || !is_array($item['meta'] ?? null)) !== []) {
-            $index = $this->buildIndex($files);
-            $this->cache?->set('posts-index', $sig, $index);
+        sort($files, SORT_STRING);
+        // На Windows ctime означает время создания, а не изменения файла.
+        $reuse = $this->cache?->isEnabled() && PHP_OS_FAMILY !== 'Windows';
+        $previous = $reuse ? $this->cache->get('posts-index', 'file-digests-v1') : [];
+        if (!is_array($previous)) $previous = [];
+        $before = time();
+        $next = [];
+        $parts = [];
+        $index = [];
+        foreach ($files as $file) {
+            $identity = $reuse ? self::fileIdentity($file) : null;
+            // ctime имеет секундную точность. Недавно изменённые файлы
+            // перечитываем и сохраняем в кэш только после этого окна.
+            $stable = $identity !== null && $identity[4] < $before - 1;
+            $entry = $previous[$file] ?? null;
+            if ($stable && is_array($entry) && ($entry['identity'] ?? null) === $identity
+                && is_string($entry['hash'] ?? null) && strlen($entry['hash']) === 64
+                && is_array($entry['meta'] ?? null)) {
+                $hash = $entry['hash'];
+                $meta = $entry['meta'];
+                $next[$file] = $entry;
+            } else {
+                $raw = @file_get_contents($file);
+                if ($raw === false) {
+                    $parts[] = [$file, false];
+                    continue;
+                }
+                $hash = hash('sha256', $raw);
+                $meta = FrontmatterParser::parse($raw)['meta'];
+                if ((string)($meta['slug'] ?? '') === '') {
+                    $meta['slug'] = self::slugFromFilename($file);
+                }
+                if ($stable && self::fileIdentity($file) === $identity) {
+                    $next[$file] = ['identity' => $identity, 'hash' => $hash, 'meta' => $meta];
+                }
+            }
+            $parts[] = [$file, $hash];
+            $index[] = ['file' => $file, 'meta' => $meta];
         }
-
+        if ($reuse && $next !== $previous) {
+            $this->cache->set('posts-index', 'file-digests-v1', $next);
+        }
+        $this->postsSignature = hash('sha256', serialize($parts));
         return $this->postIndex = $index;
     }
 
-    /** Распарсить frontmatter всех файлов и собрать индекс метаданных */
-    private function buildIndex(array $files): array
+    private static function fileIdentity(string $file): ?array
     {
-        $index = [];
-        foreach ($files as $file) {
-            $raw = @file_get_contents($file);
-            if ($raw === false) continue;
-
-            $meta = FrontmatterParser::parse($raw)['meta'];
-            // Если slug не задан — извлечь из имени файла (без даты YYYY-MM-DD-)
-            if ((string)($meta['slug'] ?? '') === '') {
-                $meta['slug'] = self::slugFromFilename($file);
-            }
-            $index[] = ['file' => $file, 'meta' => $meta];
-        }
-        return $index;
+        clearstatcache(true, $file);
+        $stat = @stat($file);
+        if ($stat === false || $stat['ino'] <= 0 || $stat['ctime'] <= 0) return null;
+        return [$stat['dev'], $stat['ino'], $stat['size'], $stat['mtime'], $stat['ctime']];
     }
 
     /** Подпись учитывает и внешние правки с неизменившимся временем и размером. */

@@ -38,7 +38,7 @@ class Router
         // HTML должен проходить через CMS для актуального контента и учёта просмотров.
         // Внутренний файловый кэш продолжает работать.
         if ($this->cspApplies($segments)) {
-            header('Cache-Control: no-store, private');
+            Security::preventCaching();
         }
 
         // Режим обслуживания: гостю — 503 и exit внутри handleMaintenance;
@@ -764,7 +764,7 @@ class Router
     private function handleSharedPreview(): void
     {
         header('X-Robots-Tag: noindex, nofollow');
-        header('Cache-Control: no-store, private');
+        Security::preventCaching();
         header('Referrer-Policy: no-referrer');
         $type = $_GET['type'] ?? '';
         $file = $_GET['file'] ?? '';
@@ -838,7 +838,7 @@ class Router
         $post = $this->cms->makePost($body['meta'], $body['body'], $dir . $filename);
 
         header('X-Robots-Tag: noindex, nofollow');
-        header('Cache-Control: no-store, private');
+        Security::preventCaching();
         $extra = ['isPreview' => true, 'editUrl' => ''];
         if ($type === 'page') {
             $this->renderPage($post, $extra);

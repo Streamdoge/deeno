@@ -56,6 +56,8 @@ $crlf = FrontmatterParser::parse("---\r\ntitle: Привет\r\nviews: 7\r\n---\
 eq('Привет', $crlf['meta']['title'] ?? null, 'CRLF: строковое поле');
 eq(7, $crlf['meta']['views'] ?? null, 'CRLF: число');
 eq('Тело', trim($crlf['body']), 'CRLF: тело отделено');
+$bodyOnly = FrontmatterParser::parse("---\r\ntitle: Привет\r\nviews: 7\r\n---\r\nТело", false);
+eq(['meta' => [], 'body' => $crlf['body']], $bodyOnly, 'чтение тела пропускает YAML и сохраняет нормализацию строк');
 
 // «---» внутри значения не обрывает шапку раньше времени
 $dashes = FrontmatterParser::parse("---\ntitle: a --- b\nviews: 3\n---\nТело поста");

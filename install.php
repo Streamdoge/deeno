@@ -51,6 +51,7 @@ if (usersExist()) {
 }
 
 session_start();
+Security::preventCaching();
 if (empty($_SESSION['install_csrf'])) {
     $_SESSION['install_csrf'] = bin2hex(random_bytes(32));
 }

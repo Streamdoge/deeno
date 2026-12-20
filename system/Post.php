@@ -104,7 +104,7 @@ class Post
     {
         if ($this->body === null) {
             $raw = @file_get_contents($this->filePath);
-            $body = $raw === false ? '' : FrontmatterParser::parse($raw)['body'];
+            $body = $raw === false ? '' : FrontmatterParser::parse($raw, false)['body'];
             if (!$cache) return $body;
             $this->body = $body;
         }

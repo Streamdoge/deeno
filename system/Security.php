@@ -12,6 +12,14 @@ declare(strict_types=1);
  */
 class Security
 {
+    /** Динамический ответ не должен сохраняться в браузере или прокси. */
+    public static function preventCaching(): void
+    {
+        header('Cache-Control: no-store, private');
+        header('Vary: *');
+        header('X-Accel-Expires: 0');
+    }
+
     private const MAX_ATTEMPTS     = 10;    // неудачных попыток...
     private const ATTEMPT_WINDOW   = 600;   // ...за 10 минут
     private const BLOCK_TIME       = 900;   // блокировка на 15 минут

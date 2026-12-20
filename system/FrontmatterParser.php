@@ -13,7 +13,7 @@ class FrontmatterParser
      * Разбирает содержимое файла .md.
      * Возвращает ['meta' => [...], 'body' => '...']
      */
-    public static function parse(string $content): array
+    public static function parse(string $content, bool $withMeta = true): array
     {
         // Нормализуем переводы строк (CRLF/CR → LF): файлы, отредактированные
         // в Windows или залитые по FTP в текстовом режиме, иначе ломали разбор.
@@ -26,7 +26,7 @@ class FrontmatterParser
         // стоит отдельной строкой. Так «---» внутри значения (title: a --- b)
         // или горизонтальная линия в теле не обрывают frontmatter преждевременно.
         if (preg_match('/^---[ \t]*\n(.*?\n)?---[ \t]*(?:\n|$)/s', $content, $m)) {
-            $meta = self::parseYaml($m[1] ?? '');
+            if ($withMeta) $meta = self::parseYaml($m[1] ?? '');
             $body = substr($content, strlen($m[0]));
             if (str_starts_with($body, "\n")) {
                 $body = substr($body, 1);

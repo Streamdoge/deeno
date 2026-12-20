@@ -1035,8 +1035,13 @@ MARKDOWN
 curl -fsS -D "$TMP/p1-public-headers" "$BASE/p1-category/p1-matrix/" > "$TMP/p1-post-before.html"
 mark "прогретая публикация видна" grep -q 'P1-MATRIX-A' "$TMP/p1-post-before.html"
 mark "динамическая страница запрещает внешний кэш" grep -qi '^Cache-Control: no-store, private' "$TMP/p1-public-headers"
+mark "динамическая страница запрещает кэш nginx" grep -qi '^X-Accel-Expires: 0' "$TMP/p1-public-headers"
+mark "динамическая страница не допускает повторную выдачу прокси" grep -qi '^Vary: \*' "$TMP/p1-public-headers"
 curl -fsS -D "$TMP/p1-warm-headers" "$BASE/p1-category/p1-matrix/" > /dev/null
 mark "запрет внешнего кэша сохраняется при попадании во внутренний" grep -qi '^Cache-Control: no-store, private' "$TMP/p1-warm-headers"
+curl -fsS -b "$JAR" -D "$TMP/p1-admin-headers" "$BASE/admin/" > /dev/null
+mark "админка запрещает кэш nginx" grep -qi '^X-Accel-Expires: 0' "$TMP/p1-admin-headers"
+mark "админка запрещает внешний кэш" grep -qi '^Cache-Control: no-store, private' "$TMP/p1-admin-headers"
 php -r '$f=$argv[1];$time=filemtime($f);file_put_contents($f,str_replace("P1-MATRIX-A","P1-MATRIX-B",file_get_contents($f)));touch($f,$time);' "$TMP/content/posts/p1-matrix.md"
 curl -fsS "$BASE/p1-category/p1-matrix/" > "$TMP/p1-post-after.html"
 mark "внешняя правка в том же размере и mtime видна сразу" grep -q 'P1-MATRIX-B' "$TMP/p1-post-after.html"

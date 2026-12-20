@@ -69,6 +69,7 @@ PluginManager::loadEnabled($config);
 
 $security = new Security($config);
 $security->startSession();
+Security::preventCaching();
 
 // Content-Security-Policy: инлайн-скрипты только с nonce
 $cspNonce = base64_encode(random_bytes(16));

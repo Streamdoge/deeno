@@ -610,6 +610,27 @@ clearstatcache();
 $newCms = new ContentManager($cfg, $cache);
 ok($oldSignature !== $newCms->contentSignature(), 'правка того же размера и mtime меняет подпись');
 eq('Cache B', $newCms->postBySlug(Post::DEFAULT_CATEGORY, 'p1-cache')?->title, 'индекс обновляется после внешней правки');
+// Прогретая карта должна оставаться корректной и после изменений старых файлов.
+if (PHP_OS_FAMILY !== 'Windows') {
+    sleep(3);
+    $warmCms = new ContentManager($cfg, $cache);
+    $warmSignature = $warmCms->contentSignature();
+    $savedIndex = $cache->get('posts-index', 'file-digests-v1');
+    eq(hash_file('sha256', $cachePost), $savedIndex[$cachePost]['hash'] ?? null, 'стабильный файл входит в карту с точным SHA-256');
+    eq($warmSignature, (new ContentManager($cfg, $cache))->contentSignature(), 'прогретая карта сохраняет подпись');
+    $warmCms->posts();
+    eq($warmCms->structureVersion(), $warmCms->structureVersionForView(), 'версия дерева совпадает с полной проверкой файлов');
+    file_put_contents($cachePost, str_replace(['Cache B', 'Body B'], ['Cache C', 'Body C'], file_get_contents($cachePost)));
+    touch($cachePost, $oldTime);
+    $externalCms = new ContentManager($cfg, $cache);
+    ok($warmSignature !== $externalCms->contentSignature(), 'внешняя правка старого файла меняет подпись');
+    eq('Cache C', $externalCms->postBySlug(Post::DEFAULT_CATEGORY, 'p1-cache')?->title, 'внешняя правка старого файла обновляет метаданные');
+    $recentIndex = $cache->get('posts-index', 'file-digests-v1');
+    ok(!isset($recentIndex[$cachePost]), 'недавно изменённый файл исключён из карты');
+    file_put_contents($cachePost, str_replace(['Cache C', 'Body C'], ['Cache D', 'Body D'], file_get_contents($cachePost)));
+    touch($cachePost, $oldTime);
+    eq('Cache D', (new ContentManager($cfg, $cache))->postBySlug(Post::DEFAULT_CATEGORY, 'p1-cache')?->title, 'повторная правка недавно изменённого файла видна');
+}
 unlink($cachePost);
 $beforeCategory = (new ContentManager($cfg, $cache))->contentSignature();
 (new CategoryManager())->save('p1-cache-category', 'Cache category', '');
