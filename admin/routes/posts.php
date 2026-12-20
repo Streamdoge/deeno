@@ -80,13 +80,6 @@ if ($action === 'posts' || $action === 'pages') {
         requireOwnPost((string)($_POST['file'] ?? ''), $user, $type, $cms, true);
         $_POST['type'] = $type;
         $_POST['edit_version'] = (string)($_POST['edit_version'] ?? '');
-        // Демо-режим: что бы гость ни выбрал, материал уходит в draft — на
-        // публичный фронт (и в RSS/Sitemap) он не попадёт, но остаётся виден
-        // автору в редакторе и предпросмотре. Так «Создать/Опубликовать»
-        // работает, а обгадить публичную витрину нельзя.
-        if (isDemoMode()) {
-            $_POST['status'] = 'draft';
-        }
         $receipt = (string)($_POST['draft_receipt'] ?? '');
         $suffix = preg_match('/^[a-z0-9-]{1,80}$/', $receipt) ? '&draft_receipt=' . urlencode($receipt) : '';
         $result = $controller->save($_POST, $user);
@@ -241,8 +234,10 @@ if ($action === 'posts' || $action === 'pages') {
         $file = (string)($_POST['file'] ?? '');
         requireOwnPost($file, $user, $type, $cms);
 
-        // В демо восстановленная версия уходит в draft — как и обычное сохранение
         $data = $controller->editorData($file, $user, $type);
+        if (isDemoMode() && !empty($data['canWork'])) {
+            demoDenied($adminBase . $action . '/');
+        }
         $expected = (string)($_POST['edit_version'] ?? '');
         $result = $expected !== '' && hash_equals((string)($data['editVersion'] ?? ''), $expected)
             ? $controller->restore($type, $file, (string)($_POST['rev'] ?? ''), $user, isDemoMode())

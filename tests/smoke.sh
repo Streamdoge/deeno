@@ -784,6 +784,42 @@ else
     FAIL=$((FAIL + 1)); printf '  \033[31m✗ демо: пост не создан или не ушёл в draft (status=%s)\033[0m\n' "$(grep -oE '^status: .*' "$DEMO_POST" 2>/dev/null)"
 fi
 
+
+# Published content stays identical; edits become a working copy.
+DEMO_LIVE="$TMP/content/posts/owned-by-admin.md"
+DEMO_VERSION="$(php -r 'echo hash_file("sha256",$argv[1]);' "$DEMO_LIVE")"
+curl -s -o /dev/null -b "$JAR" -X POST "$BASE/admin/posts/save/" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode "file=owned-by-admin.md" \
+    --data-urlencode "edit_version=$DEMO_VERSION" --data-urlencode "work_version=" \
+    --data-urlencode "title=Demo working copy" --data-urlencode "content=DEMO_WORKING_TEXT" \
+    --data-urlencode "status=published"
+if [ "$(php -r 'echo hash_file("sha256",$argv[1]);' "$DEMO_LIVE")" = "$DEMO_VERSION" ] &&
+   curl -s -b "$JAR" "$BASE/admin/posts/edit/?file=owned-by-admin.md" | grep -q 'DEMO_WORKING_TEXT'; then
+    PASS=$((PASS + 1)); printf '  ✓ demo: published material unchanged and working copy saved\n'
+else
+    FAIL=$((FAIL + 1)); printf '  ✗ demo: published material or working copy invalid\n'
+fi
+# English login regardless of browser language.
+if curl -s -H 'Accept-Language: ru-RU,ru;q=0.9' "$BASE/admin/" | grep -q '>Log in<'; then
+    PASS=$((PASS + 1)); printf '  ✓ demo: English login with Russian browser\n'
+else
+    FAIL=$((FAIL + 1)); printf '  ✗ demo: login is not English\n'
+fi
+check "demo password reset unavailable" 302 "$BASE/admin/reset/"
+check "demo backup download unavailable" 302 -b "$JAR" "$BASE/admin/backups/download/?file=probe.zip"
+check "demo backup schedule unavailable" 302 -b "$JAR" -X POST "$BASE/admin/backups/schedule/" --data-urlencode "csrf=$CSRF"
+DEMO_CONFIG="$(php -r 'echo hash_file("sha256",$argv[1]);' "$TMP/config.php")"
+DEMO_PROFILE="$(php -r 'echo hash_file("sha256",$argv[1]);' "$TMP/users/admin.php")"
+curl -s -o /dev/null -b "$JAR" -X POST "$BASE/admin/settings/" --data-urlencode "csrf=$CSRF" \
+    --data-urlencode "admin_lang=ru" --data-urlencode "admin_theme=dark" --data-urlencode "site_url=https://invalid.example"
+if [ "$(php -r 'echo hash_file("sha256",$argv[1]);' "$TMP/config.php")" = "$DEMO_CONFIG" ] &&
+   [ "$(php -r 'echo hash_file("sha256",$argv[1]);' "$TMP/users/admin.php")" = "$DEMO_PROFILE" ] &&
+   curl -s -b "$JAR" "$BASE/admin/settings/" | grep -q 'lang="ru" data-theme="dark"'; then
+    PASS=$((PASS + 1)); printf '  ✓ demo: personal settings only affect the session\n'
+else
+    FAIL=$((FAIL + 1)); printf '  ✗ demo: session or shared settings invalid\n'
+fi
+
 # Запрещённое: загрузка медиа (AJAX-эндпоинт) — 403 JSON, не редирект.
 UP_CODE="$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -X POST "$BASE/admin/media/upload/" \
     --data-urlencode "csrf=$CSRF")"
@@ -803,12 +839,12 @@ else
     FAIL=$((FAIL + 1)); printf '  \033[31m✗ демо: правка категории не заблокирована\033[0m\n'
 fi
 
-# Настройки сайта скрыты у демо-админа (isSiteAdmin=false), личная карточка — на месте.
+# Настройки сайта видны в отключённых полях, личная карточка — доступна.
 DEMO_SET="$(curl -s -b "$JAR" "$BASE/admin/settings/")"
-if printf '%s' "$DEMO_SET" | grep -q 'name="admin_theme"' && ! printf '%s' "$DEMO_SET" | grep -q 'name="site_url"'; then
-    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m демо: настройки сайта скрыты, карточка панели доступна\n'
+if printf '%s' "$DEMO_SET" | grep -q 'name="admin_theme"' && printf '%s' "$DEMO_SET" | grep -q 'name="site_url"' && printf '%s' "$DEMO_SET" | grep -q '<fieldset disabled'; then
+    PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m демо: настройки сайта отключены, карточка панели доступна\n'
 else
-    FAIL=$((FAIL + 1)); printf '  \033[31m✗ демо: настройки сайта не скрыты у демо-админа\033[0m\n'
+    FAIL=$((FAIL + 1)); printf '  \033[31m✗ демо: настройки сайта не отключены у демо-админа\033[0m\n'
 fi
 
 # Плашка «демо-режим» видна в шапке админки.

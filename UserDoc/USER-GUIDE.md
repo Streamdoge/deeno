@@ -5,6 +5,8 @@ for building themes/plugins, see [THEME.md](THEME.md) and [PLUGINS.md](PLUGINS.m
 
 ## Contents
 
+- [Installation and hosting](#installation-and-hosting)
+- [Updating deeno](#updating-deeno)
 - [Admin sections — what each one does](#admin-sections--what-each-one-does)
 - [Overview (dashboard)](#overview-dashboard)
 - [Your first post](#your-first-post)
@@ -21,6 +23,39 @@ for building themes/plugins, see [THEME.md](THEME.md) and [PLUGINS.md](PLUGINS.m
 - [Activity log](#activity-log)
 - [Settings](#settings)
 - [Users and roles](#users-and-roles)
+
+## Installation and hosting
+
+Download the latest release from [GitHub](https://github.com/Streamdoge/deeno/releases/latest),
+upload the extracted files, and open `/install.php` on your domain. The installer checks
+the environment and guides you through creating your account.
+
+For a production site, use a security-supported, fully patched PHP version (PHP 8.4 or 8.5 are recommended), with `mbstring`, `session` and `json`. Enable `zip` for backups and theme/plugin installation, `fileinfo` and `dom` for media uploads, and `gd` for image optimization. Configure HTTPS and use the supplied `.htaccess` rules on Apache or the equivalent rules in `nginx.conf.example`. Check that direct HTTP access to `system/`, `users/`, `content/`, `cache/` and `backups/` is denied.
+
+Dynamic HTML responses send `Cache-Control: no-store, private`, `Vary: *` and `X-Accel-Expires: 0` to keep content and view counts current, including behind NGINX proxies. The internal deeno file cache remains available. If a hosting proxy is explicitly configured to ignore all of these headers, its cache policy needs to respect the application's response headers.
+
+## Updating deeno
+
+Replace the code, keep your data:
+
+- **Overwrite:** `index.php`, `.htaccess`, `admin/`, `system/`, and the bundled themes and plugins — except runtime files listed below. On nginx, update the server rules using `nginx.conf.example`. Preserve custom themes and plugins.
+- **Leave alone:** `config.php`, `users/`, `content/` (posts, pages, revision history, working versions and trash), `media/`, `cache/`, `backups/`, `system/secret.key`,
+  `system/security-data.php`, `system/security.json`, `system/categories.php`, `system/categories.json`,
+  `system/redirects.json`, `system/plugin-data.php`, `system/plugin-data.json`, `system/logs/`,
+  `system/sessions/`
+
+Overwriting any of those loses real data: `plugin-data.php` holds every plugin's
+settings, `categories.php` your category names, `redirects.json` the 301s created
+when an address changed.
+
+Then open the admin panel once. deeno compares the data version stored in
+`config.php` with the code version and applies any pending migrations itself —
+you'll see a toast when it does. Nothing else is required; the release notes
+will say so explicitly if a release ever needs a manual step.
+
+Before updating, move old ZIP archives from the web-visible `/backups/` directory to a private directory outside all website document roots. Configure `backups_dir` to that private directory. Some shared hosting front-end servers can serve ZIP files even when Apache denies the directory.
+
+Before updating, use **Backups → Create backup**, download the verified full snapshot, and retain an off-site copy. To recover, restore the complete snapshot into an empty test directory, verify its manifest and check the site before switching traffic. See [Backups and restore](#backups).
 
 ## Admin sections — what each one does
 
@@ -327,13 +362,15 @@ same regardless of which theme is active.
 that's how you install a theme someone sent you, without server file access. You can't
 delete the active theme or the default theme.
 
-Four themes are bundled:
+Six themes are bundled:
 
 - **`default`** — the base theme;
 - **`journal`** — a magazine style;
 - **`deeno-news`** — a light blog theme in deeno's brand style (card grid, sidebar
   menu, dark mode, EN/RU language switch, search);
-- **`deeno-docs`** — a **documentation/wiki** theme (see "Documentation / wiki" below).
+- **`deeno-docs`** — a **documentation/wiki** theme (see "Documentation / wiki" below);
+- **`deeno-author`** — a personal blog with an author profile and chronological timeline;
+- **`deeno-mag`** — an editorial magazine with a lead story and category sections.
 
 Plus the **`example`** theme — an empty skeleton with all the markup and classes but no
 styling: a handy starting point for your own theme.
@@ -463,7 +500,7 @@ snapshot, then switch the site only after the following checks pass.
 
 ### After updating deeno itself
 
-Replacing the code files is enough — see [README → Updating](../README.md#updating).
+Replacing the code files is enough — see [Updating deeno](#updating-deeno).
 The first time you open the admin panel afterwards, deeno checks the data version
 recorded in `config.php` and applies any pending migrations on its own (a toast
 tells you when it did). That's how, for example, the 1.0 → 1.1 update keeps your

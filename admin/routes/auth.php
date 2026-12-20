@@ -24,6 +24,7 @@ if ($action === 'login' && $user !== null) {
 // ----------------------------------------------------------------
 
 if ($action === 'reset' && $user === null) {
+    if (isDemoMode()) adminRedirect($adminBase);
     $resetMsg  = '';
     $resetErr  = '';
     $tokenOk   = false;

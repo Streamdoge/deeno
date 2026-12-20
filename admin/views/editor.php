@@ -11,12 +11,14 @@ defined('FFC_ADMIN') or exit;
 $m = fn(string $key, string $default = '') => e((string)($meta[$key] ?? $default));
 $isPage = ($type ?? 'post') === 'page';
 $statuses = statusLabels($isPage);
-if (!empty($canWork) && empty($demoMode)) $statuses['working'] = 'На доработку';
+if (!empty($canWork)) $statuses['working'] = 'На доработку';
 $curStatus = (string)($meta['status'] ?? 'draft');
+if (!empty($demoMode)) $curStatus = !empty($canWork) ? 'working' : 'draft';
 $tags = implode(', ', (array)($meta['tags'] ?? []));
 $customFields = (array)($meta['custom_fields'] ?? []);
 $saveAction = ($isPage ? 'pages' : 'posts') . '/save/';
-$showReviewAccess = !$isNew && empty($demoMode) && empty($missing);
+$showReviewAccess = !$isNew && empty($missing);
+if (!empty($demoMode)) $share = [];
 $activeTab = !$isNew && ($_GET['tab'] ?? '') === 'history' ? 'history' : 'params';
 
 // Категория — выпадающий список из уже созданных категорий (раздел «Категории»),
@@ -154,7 +156,7 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
           <span class="field__label"><?= e(t('Статус')) ?></span>
           <select name="status" id="post-status">
             <?php foreach ($statuses as $val => $label): ?>
-              <option value="<?= e($val) ?>" <?= $curStatus === $val ? 'selected' : '' ?>><?= e(t($label)) ?></option>
+              <option value="<?= e($val) ?>" <?= $curStatus === $val ? 'selected' : '' ?><?= !empty($demoMode) && $curStatus !== $val ? ' disabled' : '' ?>><?= e(t($label)) ?></option>
             <?php endforeach; ?>
           </select>
         </label>
@@ -273,7 +275,7 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
             <?php if (!empty($share)): ?>
               <button type="submit" formnovalidate class="btn btn--secondary btn--small" formaction="<?= e($adminBase . ($isPage ? 'pages' : 'posts') . '/share/') ?>" name="share_action" value="revoke"><?= e(t('Закрыть доступ')) ?></button>
             <?php endif; ?>
-            <button type="submit" formnovalidate class="btn btn--secondary btn--small" formaction="<?= e($adminBase . ($isPage ? 'pages' : 'posts') . '/share/') ?>" name="share_action" value="create"><?= e(t(empty($share) ? 'Открыть доступ' : 'Обновить ссылку')) ?></button>
+            <button type="submit" formnovalidate class="btn btn--secondary btn--small" formaction="<?= e($adminBase . ($isPage ? 'pages' : 'posts') . '/share/') ?>" name="share_action" value="create"<?= !empty($demoMode) ? ' disabled' : '' ?>><?= e(t(empty($share) ? 'Открыть доступ' : 'Обновить ссылку')) ?></button>
           </div>
         </div>
         <?php endif; ?>

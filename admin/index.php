@@ -123,7 +123,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'
 $currentUser = $security->currentUser();
 $adminLang   = (string)($_SESSION['admin_lang'] ?? '');
 $adminTheme  = 'light';
-if ($currentUser !== null) {
+if (!empty($config['demo_mode'])) {
+    $adminLang = $currentUser !== null && in_array($adminLang, ['ru', 'en'], true) ? $adminLang : 'en';
+    if ($currentUser !== null && in_array($_SESSION['admin_theme'] ?? '', ['light', 'dark'], true)) {
+        $adminTheme = $_SESSION['admin_theme'];
+    }
+} elseif ($currentUser !== null) {
     // Личные настройки панели живут в профиле (Настройки → «Панель управления»)
     $profile = (new UserManager())->find((string)($currentUser['username'] ?? ''));
     if ($adminLang === '' && in_array((string)($profile['language'] ?? ''), ['ru', 'en'], true)) {
@@ -233,7 +238,7 @@ if (isDemoMode() && $isPost) {
         'profile'    => [''],   // POST на /profile/ без sub — смена пароля/email
         'themes'     => ['activate', 'install', 'delete'],
         'plugins'    => ['toggle', 'install', 'delete', 'settings'],
-        'backups'    => ['create', 'delete'],
+        'backups'    => ['create', 'delete', 'schedule'],
         'media'      => ['upload', 'delete'],
     ];
     if (isset($demoBlocked[$action]) && in_array($sub, $demoBlocked[$action], true)) {

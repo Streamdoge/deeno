@@ -174,6 +174,11 @@ class PostController
             $keys[$key] = true;
         }
 
+        if (!empty($this->config['demo_mode'])) {
+            $live = $isNew ? [] : $this->editorData($filename, $currentUser, $type);
+            $post['status'] = !empty($live['canWork']) ? 'working' : 'draft';
+        }
+
         if (($post['status'] ?? '') === 'working') {
             if ($isNew) return ['error' => Lang::t('Материал не найден.')];
             $live = $this->editorData($filename, $currentUser, $type);

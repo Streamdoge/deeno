@@ -34,6 +34,7 @@ if ($action === 'backups') {
     }
 
     if ($sub === 'download') {
+        if (isDemoMode()) demoDenied($adminBase . 'backups/');
         $path = $backups->path((string)($_GET['file'] ?? ''));
         if ($path === null) {
             http_response_code(404);
@@ -82,7 +83,7 @@ if ($action === 'backups') {
 
     adminRender('backups', $common + [
         'title'         => t('Бэкапы'),
-        'backupsList'   => $backups->all(),
+        'backupsList'   => isDemoMode() ? [] : $backups->all(),
         'backupsDir'    => $backups->dir(),
         'backupsSafe'   => $backups->isOutsideWebRoot(),
         'legacyArchives' => $backups->hasLegacyArchives(),

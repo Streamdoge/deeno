@@ -3,6 +3,20 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] — 2026-12-21
+
+### Changed
+
+- Refresh the README, installation guidance and screenshots.
+- Use the standard editor and settings interface in the public demo, with hourly
+  resets, English sign-in and individual session preferences.
+
+### Fixed
+
+- Edits to published demo content are saved as working revisions; public content
+  remains available.
+- Restrict archive downloads, backup scheduling and password reset in demo mode.
+
 ## [1.2.0] — 2026-12-20
 
 ### Added

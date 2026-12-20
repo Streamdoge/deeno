@@ -18,15 +18,22 @@ defined('FFC_ADMIN') or exit;
 if ($action === 'settings') {
     // Раздел открыт всем ролям, но не-админ видит только личные настройки
     // панели (тема и язык) — они переехали сюда из сайдбара. Всё, что меняет
-    // сайт, по-прежнему доступно исключительно администратору. В демо-режиме
-    // даже админ приравнивается к обычной роли: настройки сайта скрыты и на
-    // сервере не принимаются, личная карточка «Панель управления» остаётся.
-    $isSiteAdmin = ($user['role'] ?? '') === 'admin' && !isDemoMode();
+    // сайт, по-прежнему доступно исключительно администратору.
+    $isSiteAdmin = ($user['role'] ?? '') === 'admin';
     $settingsErr = (string)($_GET['error'] ?? '');
 
     if ($isPost) {
         if (!$security->verifyCsrf($_POST['csrf'] ?? null)) {
             csrfFail();
+        }
+
+        if (isDemoMode()) {
+            foreach (['admin_lang' => ['ru', 'en'], 'admin_theme' => ['light', 'dark']] as $key => $allowed) {
+                if (in_array($_POST[$key] ?? '', $allowed, true)) {
+                    $_SESSION[$key] = $_POST[$key];
+                }
+            }
+            adminRedirect($adminBase . 'settings/?saved=1');
         }
 
         // Личные настройки панели: пишем в профиль пользователя, чтобы выбор

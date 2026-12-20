@@ -40,7 +40,7 @@ defined('FFC_ADMIN') or exit;
       <strong><?= e(t('Демо-доступ')) ?></strong><br>
       <?= e(t('Логин')) ?>: <code><?= e($demoLogin) ?></code><br>
       <?= e(t('Пароль')) ?>: <code><?= e($demoPass ?? '') ?></code><br>
-      <span class="muted"><?= e(t('Песочница сбрасывается ежедневно, часть действий отключена.')) ?></span>
+      <span class="muted"><?= e(t('Песочница сбрасывается каждый час, часть действий отключена.')) ?></span>
     </div>
   <?php endif; ?>
 
@@ -73,9 +73,11 @@ defined('FFC_ADMIN') or exit;
     <button type="submit" class="btn btn--primary btn--block" <?= $blocked ? 'disabled' : '' ?>><?= e(t('Войти')) ?></button>
   </form>
 
+  <?php if (empty($demoMode)): ?>
   <p class="muted" style="text-align:center;margin:16px 0 0">
     <a href="<?= e($adminBase) ?>reset/"><?= e(t('Забыли пароль?')) ?></a>
   </p>
+  <?php endif; ?>
 </div>
 
 </body>

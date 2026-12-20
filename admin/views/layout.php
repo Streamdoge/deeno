@@ -84,7 +84,7 @@ $uiTheme = ($adminTheme ?? 'light') === 'dark' ? 'dark' : 'light';
 
   <div class="main">
     <?php if (!empty($demoMode)): ?>
-      <div class="demo-banner"><?= icon('alert') ?><span><?= e(t('Демо-режим — это песочница, данные сбрасываются ежедневно. Изменяющие действия отключены.')) ?></span></div>
+      <div class="demo-banner"><?= icon('alert') ?><span><?= e(t('Демо-режим — это песочница, данные сбрасываются каждый час. Часть действий отключена.')) ?></span></div>
     <?php endif; ?>
     <?php
     // Хлебные крошки: раздел (ссылка) / текущий заголовок

@@ -61,6 +61,7 @@ $canEditSite = !empty($isSiteAdmin);
 
   <div class="grid-2">
     <div>
+    <?php if (!empty($demoMode)): ?><fieldset disabled style="border:0;margin:0;padding:0;min-width:0"><?php endif; ?>
     <div class="card">
       <h2 class="card__title"><?= e(t('Сайт')) ?></h2>
       <label class="field">
@@ -163,11 +164,13 @@ $canEditSite = !empty($isSiteAdmin);
         <span class="field__hint"><?= e(t('Перед каждым сохранением прежняя версия уходит в историю. 0 — не вести историю.')) ?></span>
       </label>
     </div>
+    <?php if (!empty($demoMode)): ?></fieldset><?php endif; ?>
     <?php /* Личные настройки — под «Сайтом», в той же левой колонке */ ?>
     <?php $panelCard(); ?>
     </div>
 
     <div>
+      <?php if (!empty($demoMode)): ?><fieldset disabled style="border:0;margin:0;padding:0;min-width:0"><?php endif; ?>
       <div class="card">
         <h2 class="card__title"><?= e(t('Режим обслуживания')) ?></h2>
         <label class="field field--check">
@@ -259,6 +262,7 @@ $canEditSite = !empty($isSiteAdmin);
 
       <?php /* Ссылки на соцсети переехали в плагин «Social links»
                (Плагины → шестерёнка). */ ?>
+      <?php if (!empty($demoMode)): ?></fieldset><?php endif; ?>
     </div>
   </div>
 </form>
