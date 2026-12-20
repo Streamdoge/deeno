@@ -38,21 +38,7 @@ if ($action === 'posts' || $action === 'pages') {
             require_once dirname(__DIR__) . '/CategoryController.php';
             $data['categoryList'] = (new CategoryController($cms))->all();
 
-            // Кандидаты для «См. также»: только опубликованные и без текущего —
-            // ссылка на черновик в теме всё равно никуда не приведёт
-            $categories = new CategoryManager();
-            $data['relatedOptions'] = [];
-            foreach ($cms->posts() as $candidate) {
-                if ($candidate->slug === (string)($data['meta']['slug'] ?? '')) {
-                    continue;
-                }
-                $catSlug = $candidate->category !== '' ? $candidate->category : Post::DEFAULT_CATEGORY;
-                $data['relatedOptions'][] = [
-                    'slug'     => $candidate->slug,
-                    'title'    => $candidate->title,
-                    'category' => $categories->get($catSlug)['title'],
-                ];
-            }
+
         }
 
         adminRender('editor', $common + $data + [
@@ -61,8 +47,8 @@ if ($action === 'posts' || $action === 'pages') {
                 : t('Редактирование'),
             'saved'     => isset($_GET['saved']),
             'restored'  => isset($_GET['restored']),
-            'editErr'   => t((string)($_GET['msg'] ?? '')),
-            'mediaList' => (new MediaManager())->all(),
+            'editErr'   => t((string)($_GET['msg'] ?? (!empty($data['missing']) ? 'Материал не найден.' : ''))),
+            'templates' => (new ThemeManager($config))->contentTemplates($type),
             'revList'   => $data['isNew'] ? [] : $controller->revisions()->all($type, $data['filename']),
             'revKeep'   => $controller->revisions()->keep(),
         ]);
@@ -77,6 +63,7 @@ if ($action === 'posts' || $action === 'pages') {
         // Author не может перезаписать чужой пост, подставив его имя файла
         requireOwnPost((string)($_POST['file'] ?? ''), $user, $type, $cms, true);
         $_POST['type'] = $type;
+        $_POST['edit_version'] = (string)($_POST['edit_version'] ?? '');
         // Демо-режим: что бы гость ни выбрал, материал уходит в draft — на
         // публичный фронт (и в RSS/Sitemap) он не попадёт, но остаётся виден
         // автору в редакторе и предпросмотре. Так «Создать/Опубликовать»
@@ -84,18 +71,20 @@ if ($action === 'posts' || $action === 'pages') {
         if (isDemoMode()) {
             $_POST['status'] = 'draft';
         }
+        $receipt = (string)($_POST['draft_receipt'] ?? '');
+        $suffix = preg_match('/^[a-z0-9-]{1,80}$/', $receipt) ? '&draft_receipt=' . urlencode($receipt) : '';
         $result = $controller->save($_POST, $user);
         if (isset($result['error'])) {
             $back = (string)($_POST['file'] ?? '') !== ''
                 ? $action . '/edit/?file=' . urlencode((string)$_POST['file']) . '&'
                 : $action . '/new/?';
-            adminRedirect($adminBase . $back . 'msg=' . urlencode($result['error']));
+            adminRedirect($adminBase . $back . 'msg=' . urlencode($result['error']) . $suffix);
         }
         activityLog($type . '.saved', (string)$result['filename'], [
             'status' => (string)($_POST['status'] ?? ''),
             'title'  => (string)($_POST['title'] ?? ''),
         ]);
-        adminRedirect($adminBase . $action . '/edit/?file=' . urlencode($result['filename']) . '&saved=1');
+        adminRedirect($adminBase . $action . '/edit/?file=' . urlencode($result['filename']) . '&saved=1' . $suffix);
     }
 
     // Удаление (POST + CSRF)
@@ -108,12 +97,16 @@ if ($action === 'posts' || $action === 'pages') {
         // Author удаляет только свои посты
         requireOwnPost($file, $user, $type, $cms);
 
+        if ($type === 'page' && $file === ($config['homepage'] ?? '') . '.md') {
+            adminRedirect($adminBase . 'pages/edit/?file=' . urlencode($file) . '&msg=' . urlencode(t('Сначала назначьте другую главную страницу или ленту в настройках.')));
+        }
         $ok = $type === 'page' ? $cms->deletePageFile($file) : $cms->deletePostFile($file);
         if ($ok) {
             // Материала нет — его история версий тоже больше не нужна
-            $controller->revisions()->forget($type, $file);
+            $historyRemoved = $controller->revisions()->forget($type, $file);
             Hooks::run('post.deleted', ['file' => $file, 'type' => $type]);
-            activityLog($type . '.deleted', $file);
+            activityLog($type . '.deleted', $file, $historyRemoved ? [] : ['history_cleanup_failed' => '1']);
+            if (!$historyRemoved) adminRedirect($adminBase . $action . '/?history_error=1');
         }
         adminRedirect($adminBase . $action . '/?' . ($ok ? 'deleted=1' : 'error=1'));
     }
@@ -138,10 +131,13 @@ if ($action === 'posts' || $action === 'pages') {
         $newStatus = $toArchive ? 'archived' : 'draft';
 
         // Смена статуса меняет файл — прежнее состояние в историю
-        $controller->revisions()->snapshot('post', $file, (string)($user['username'] ?? ''));
+        if (!$controller->revisions()->snapshotRequired('post', $file, (string)($user['username'] ?? ''))) {
+            adminRedirect($adminBase . 'posts/?error=1');
+        }
 
         $ok = $cms->updatePostMeta($file, ['status' => $newStatus]);
         if ($ok) {
+            $controller->revisions()->prune('post', $file);
             Hooks::run('post.saved', ['file' => $file, 'meta' => ['status' => $newStatus], 'new' => false, 'type' => 'post']);
             activityLog($toArchive ? 'post.archived' : 'post.unarchived', $file, ['title' => $post->title]);
         }
@@ -157,7 +153,7 @@ if ($action === 'posts' || $action === 'pages') {
         requireOwnPost($file, $user, $type, $cms);
 
         $data = $controller->editorData($file, $user, $type);
-        if (!empty($data['denied']) || $data['filename'] === '') {
+        if (!empty($data['denied']) || !empty($data['missing']) || $data['filename'] === '') {
             adminErrorPage(403, t('Доступ запрещён'), t('У вас нет прав для этого действия.'));
         }
 
@@ -171,10 +167,13 @@ if ($action === 'posts' || $action === 'pages') {
             'kind'     => $action,
             'file'     => $file,
             'revId'    => $revId,
-            'revMeta'  => $revision['meta'],
+            'editVersion' => $data['editVersion'],
+            'revMeta'  => FrontmatterParser::parse(FrontmatterSerializer::serialize(
+                $controller->restorationMeta($type, $file, $revision['meta'], $user, isDemoMode()), $revision['body']))['meta'],
             'revBody'  => $revision['body'],
             'current'  => ['meta' => $data['meta'], 'body' => $data['body']],
             'revList'  => $controller->revisions()->all($type, $file),
+            'revKeep' => $controller->revisions()->keep(),
         ]);
         exit;
     }
@@ -188,7 +187,11 @@ if ($action === 'posts' || $action === 'pages') {
         requireOwnPost($file, $user, $type, $cms);
 
         // В демо восстановленная версия уходит в draft — как и обычное сохранение
-        $result = $controller->restore($type, $file, (string)($_POST['rev'] ?? ''), $user, isDemoMode());
+        $data = $controller->editorData($file, $user, $type);
+        $expected = (string)($_POST['edit_version'] ?? '');
+        $result = $expected !== '' && hash_equals((string)($data['editVersion'] ?? ''), $expected)
+            ? $controller->restore($type, $file, (string)($_POST['rev'] ?? ''), $user, isDemoMode())
+            : ['error' => t('Материал изменился. Проверьте текущую версию перед сохранением.')];
         if (isset($result['error'])) {
             adminRedirect($adminBase . $action . '/edit/?file=' . urlencode($file)
                 . '&msg=' . urlencode($result['error']));
@@ -218,6 +221,7 @@ if ($action === 'posts' || $action === 'pages') {
             'fStatus' => $fStatus,
             'fSearch' => $fSearch,
             'deleted' => isset($_GET['deleted']),
+            'historyError' => isset($_GET['history_error']),
             'error'   => isset($_GET['error']),
         ]);
         exit;
@@ -237,7 +241,7 @@ if ($action === 'posts' || $action === 'pages') {
         $c = $p->category !== '' ? $p->category : Post::DEFAULT_CATEGORY;
         $categories[$c] = true;
     }
-    $categories = array_keys($categories);
+    $categories = array_map('strval', array_keys($categories));
     sort($categories);
 
     // Фильтры
@@ -272,6 +276,7 @@ if ($action === 'posts' || $action === 'pages') {
         'fCategory'  => $fCategory,
         'fSearch'    => $fSearch,
         'deleted'    => isset($_GET['deleted']),
+        'historyError' => isset($_GET['history_error']),
         'error'      => isset($_GET['error']),
         'archived'   => isset($_GET['archived']),
         'unarchived' => isset($_GET['unarchived']),

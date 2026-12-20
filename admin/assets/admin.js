@@ -4,6 +4,53 @@
 function dnT(s) { return (window.DEENO_I18N || {})[s] || s; }
 function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
 
+/* Поиск справочника: запрос только при открытии, 50 строк на страницу. */
+function dnLookup(modal, input, kind, render, extra) {
+  var controls = modal.querySelector('.lookup-pages');
+  var prev = controls.querySelector('.lookup-prev');
+  var next = controls.querySelector('.lookup-next');
+  var count = controls.querySelector('.lookup-count');
+  var page = 1;
+  var sequence = 0;
+  var timer;
+  function load(n) {
+    clearTimeout(timer);
+    var token = ++sequence;
+    page = n;
+    var params = new URLSearchParams(Object.assign({ kind: kind, q: input.value.trim(), page: n }, extra || {}));
+    prev.disabled = next.disabled = true;
+    controls.hidden = false;
+    count.textContent = dnT('Загрузка…');
+    render([], true);
+    fetch(window.DEENO_ADMIN_BASE + 'lookup/?' + params.toString(), { credentials: 'same-origin' })
+      .then(function (response) {
+        if (!response.ok) throw new Error('lookup');
+        return response.json();
+      }).then(function (data) {
+        if (token !== sequence || modal.hidden) return;
+        render(data.items, false);
+        var pages = Math.max(1, Math.ceil(data.total / 50));
+        controls.hidden = pages <= 1;
+        count.textContent = page + ' / ' + pages;
+        prev.disabled = page <= 1;
+        next.disabled = page >= pages;
+      }).catch(function () {
+        if (token !== sequence || modal.hidden) return;
+        count.textContent = dnT('Сеть недоступна.');
+        render([], false);
+      });
+  }
+  input.addEventListener('input', function () {
+    sequence++;
+    clearTimeout(timer);
+    render([], true);
+    timer = setTimeout(function () { load(1); }, 180);
+  });
+  prev.addEventListener('click', function () { if (!prev.disabled) load(page - 1); });
+  next.addEventListener('click', function () { if (!next.disabled) load(page + 1); });
+  return function () { input.value = ''; load(1); };
+}
+
 /* ---------- Полноэкранные слои: стоп-скролл + цвет панели браузера ----------
    Один механизм на бургер-меню и ВСЕ модалки. Открытие/закрытие ловится
    наблюдателем (модалки в админке переключаются из десятка мест), поэтому
@@ -111,6 +158,76 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
   // «Панель управления» и приходит с сервера из профиля пользователя.
 })();
 
+/* Единое управление фокусом всех модальных окон, включая вложенное кадрирование. */
+(function () {
+  var stack = [];
+  var origin = null;
+  var selector = '.modal, .crop-modal';
+  function nameDialog(dialog) {
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.tabIndex = -1;
+    var heading = dialog.querySelector('.modal__title');
+    if (heading) {
+      if (!heading.id) heading.id = dialog.id + '-heading';
+      dialog.setAttribute('aria-labelledby', heading.id);
+    } else if (!dialog.hasAttribute('aria-label')) {
+      dialog.setAttribute('aria-label', dnT('Обрезать'));
+    }
+  }
+  function focusable(dialog) {
+    return Array.from(dialog.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')).filter(function (el) {
+      return !el.disabled && el.tabIndex >= 0 && el.getClientRects().length > 0;
+    });
+  }
+  document.querySelectorAll(selector).forEach(nameDialog);
+  document.addEventListener('click', function (e) {
+    origin = e.target.closest('button, a, input, label') || document.activeElement;
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (stack.length === 0) origin = document.activeElement;
+    var dialog = stack.length ? stack[stack.length - 1].dialog : null;
+    if (!dialog) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      var cancel = dialog.querySelector('[data-act="cancel"]');
+      if (cancel) cancel.click(); else dialog.hidden = true;
+    } else if (e.key === 'Tab') {
+      var items = focusable(dialog);
+      var at = items.indexOf(document.activeElement);
+      if (!items.length) { e.preventDefault(); dialog.focus(); }
+      else if (at === -1 || (e.shiftKey && at === 0) || (!e.shiftKey && at === items.length - 1)) {
+        e.preventDefault();
+        items[e.shiftKey ? items.length - 1 : 0].focus();
+      }
+    }
+  }, true);
+  new MutationObserver(function (records) {
+    records.forEach(function (record) {
+      var dialog = record.target;
+      if (!dialog.matches(selector)) return;
+      var at = stack.findIndex(function (entry) { return entry.dialog === dialog; });
+      if (!dialog.hidden && at === -1) {
+        nameDialog(dialog);
+        var previous = origin || document.activeElement;
+        stack.push({ dialog: dialog, previous: previous });
+        if (!dialog.contains(document.activeElement)) {
+          var target = dialog.querySelector('input[type="search"], .jump__field input') || dialog.querySelector('.js-modal-close') || focusable(dialog)[0] || dialog;
+          target.focus();
+        }
+      } else if (dialog.hidden && at !== -1) {
+        var entry = stack.splice(at, 1)[0];
+        if (entry.previous && entry.previous.isConnected && entry.previous.getClientRects().length) entry.previous.focus();
+        else if (stack.length) stack[stack.length - 1].dialog.focus();
+      }
+    });
+  }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  document.querySelectorAll('button[title], a[title]').forEach(function (el) {
+    if (!el.hasAttribute('aria-label') && !el.textContent.trim()) el.setAttribute('aria-label', el.title);
+  });
+})();
+
 /* ---------- Медиатека: переключатель вида сетка/список ---------- */
 (function () {
   'use strict';
@@ -209,9 +326,6 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
     modal.addEventListener('click', function (e) {
       if (e.target === modal) modal.hidden = true;
     });
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') modal.hidden = true;
-    });
   }
 
   // ---------- Тосты: auto-dismiss 3 сек ----------
@@ -294,20 +408,10 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
   var scheduledRow = document.getElementById('field-scheduled');
   var saveBtn      = document.getElementById('save-btn');
 
-  // Надпись по матрице: уже публичный пост → «Сохранить»; иначе по статусу
-  // «Опубликовать» (публичные), «Запланировать» (scheduled), «Сохранить» (draft).
   function updateSaveLabel() {
     if (!saveBtn || !statusSelect) return;
-    var s = statusSelect.value;
-    var label;
-    if (saveBtn.dataset.wasLive === '1' || s === 'draft') {
-      label = saveBtn.dataset.labelSave;
-    } else if (s === 'scheduled') {
-      label = saveBtn.dataset.labelSchedule;
-    } else {
-      label = saveBtn.dataset.labelPublish;
-    }
-    saveBtn.textContent = label;
+    var labels = JSON.parse(saveBtn.dataset.labels);
+    saveBtn.textContent = labels[statusSelect.value] || dnT('Сохранить');
   }
 
   if (statusSelect) {
@@ -359,39 +463,147 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
     });
   }
 
-  // ---------- Автосохранение в localStorage каждые 30 сек ----------
+  // ---------- Автосохранение ----------
   var form = document.getElementById('editor-form');
   var autosaveStatus = document.getElementById('autosave-status');
+  var uploadsInProgress = 0;
+  var pendingInsertions = [];
+  var uploadSequence = 0;
 
   if (form && contentArea) {
-    var draftKey = 'deeno-draft-' + (form.querySelector('[name="file"]').value || 'new');
+    var prefix = 'deeno-draft-v3-' + form.dataset.user + ':' +
+      form.elements.type.value + ':' + (form.elements.file.value || 'new') + ':';
+    var activeKey = prefix + 'active';
+    var pendingKey = 'deeno-draft-pending-' + form.dataset.user;
+    var receipt = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+    var draftKey = prefix + receipt;
+    form.elements.draft_receipt.value = receipt;
 
-    // Восстановление
+    function readDraft(storage, key) {
+      try { return JSON.parse(storage.getItem(key) || 'null'); } catch (e) { return null; }
+    }
+
+    function snapshot() {
+      var values = {};
+      Array.prototype.forEach.call(form.elements, function (el) {
+        if (!el.name || ['csrf', 'file', 'type', 'author', 'draft_receipt', 'edit_version'].indexOf(el.name) !== -1 ||
+            ['button', 'submit', 'file'].indexOf(el.type) !== -1) return;
+        if (!values[el.name]) values[el.name] = [];
+        var value = el.type === 'checkbox' ? el.checked : el.value;
+        if (el.name === 'content') {
+          pendingInsertions.forEach(function (placeholder) { value = value.replace(placeholder, ''); });
+        }
+        values[el.name].push(value);
+      });
+      return values;
+    }
+
+    try {
+      var pending = readDraft(sessionStorage, pendingKey);
+      var confirmed = new URLSearchParams(location.search).get('draft_receipt');
+      if (form.dataset.saved === '1' && pending && confirmed === pending.receipt) {
+        [sessionStorage, localStorage].forEach(function (storage) {
+          var previous = readDraft(storage, pending.key);
+          if (previous && previous.receipt === confirmed) storage.removeItem(pending.key);
+        });
+        if (sessionStorage.getItem(pending.activeKey || activeKey) === pending.key) {
+          sessionStorage.removeItem(pending.activeKey || activeKey);
+        }
+        sessionStorage.removeItem(pendingKey);
+      }
+    } catch (e) {}
+
+    var savedKey = '';
     var saved = null;
-    try { saved = JSON.parse(localStorage.getItem(draftKey) || 'null'); } catch (e) {}
-    if (saved && saved.content && saved.content !== contentArea.value) {
-      if (confirm(dnTf('Найдена несохранённая копия от %s. Восстановить?', saved.time))) {
-        contentArea.value = saved.content;
-        if (titleInput && saved.title) titleInput.value = saved.title;
-      } else {
-        localStorage.removeItem(draftKey);
+    try {
+      savedKey = sessionStorage.getItem(activeKey) || '';
+      saved = savedKey ? readDraft(sessionStorage, savedKey) || readDraft(localStorage, savedKey) : null;
+      if (!saved && !(form.dataset.saved === '1' && pending && confirmed === pending.receipt)) {
+        for (var i = 0; i < localStorage.length; i++) {
+          var key = localStorage.key(i);
+          if (!key || key.indexOf(prefix) !== 0) continue;
+          var candidate = readDraft(localStorage, key);
+          if (candidate && candidate.values && (!saved || candidate.timestamp > saved.timestamp)) {
+            saved = candidate;
+            savedKey = key;
+          }
+        }
+      }
+    } catch (e) {}
+
+    var baseline = JSON.stringify(snapshot());
+    var restored = false;
+    var failedSubmission = pending && saved && confirmed === pending.receipt && saved.receipt === confirmed
+      && new URLSearchParams(location.search).has('msg');
+    var changedOnServer = saved && saved.version !== form.elements.edit_version.value;
+    var restoreMessage = changedOnServer
+      ? dnT('Материал изменился на сервере. Восстановить локальную копию поверх текущей версии?')
+      : saved ? dnTf('Найдена несохранённая копия от %s. Восстановить?', saved.time) : '';
+    var needsConflictConfirmation = Boolean(failedSubmission && changedOnServer);
+    if (saved && JSON.stringify(saved.values) !== baseline && (failedSubmission || confirm(restoreMessage))) {
+      restored = true;
+      if (cfWrap && cfAdd) {
+        cfWrap.querySelectorAll('.cf-row').forEach(function (row) { row.remove(); });
+        (saved.values['cf_key[]'] || []).forEach(function () { cfAdd.click(); });
+      }
+      var offsets = {};
+      Array.prototype.forEach.call(form.elements, function (el) {
+        var values = saved.values[el.name];
+        if (!values) return;
+        var index = offsets[el.name] || 0;
+        offsets[el.name] = index + 1;
+        if (index >= values.length) return;
+        if (el.type === 'checkbox') el.checked = values[index];
+        else el.value = values[index];
+      });
+      if (statusSelect) statusSelect.dispatchEvent(new Event('change'));
+    }
+
+    var lastSnapshot = baseline;
+    function storeDraft(force) {
+      var values = snapshot();
+      var serialized = JSON.stringify(values);
+      if (!force && serialized === lastSnapshot) return;
+      var draft = JSON.stringify({values: values, receipt: receipt, version: needsConflictConfirmation ? saved.version : form.elements.edit_version.value,
+        timestamp: Date.now(), time: new Date().toLocaleTimeString()});
+      var stored = false;
+      [sessionStorage, localStorage].forEach(function (storage) {
+        try { storage.setItem(draftKey, draft); stored = true; } catch (e) {}
+      });
+      if (stored) {
+        lastSnapshot = serialized;
+        try {
+          sessionStorage.setItem(activeKey, draftKey);
+          if (restored && savedKey && savedKey !== draftKey) {
+            [sessionStorage, localStorage].forEach(function (storage) {
+              if (JSON.stringify(readDraft(storage, savedKey)) === JSON.stringify(saved)) storage.removeItem(savedKey);
+            });
+            restored = false;
+          }
+        } catch (e) {}
+        if (autosaveStatus) autosaveStatus.textContent = dnTf('Черновик сохранён локально в %s', new Date().toLocaleTimeString());
       }
     }
 
-    setInterval(function () {
-      try {
-        localStorage.setItem(draftKey, JSON.stringify({
-          title:   titleInput ? titleInput.value : '',
-          content: contentArea.value,
-          time:    new Date().toLocaleTimeString()
-        }));
-        if (autosaveStatus) autosaveStatus.textContent = dnTf('Черновик сохранён локально в %s', new Date().toLocaleTimeString());
-      } catch (e) {}
-    }, 30000);
-
-    // После успешной отправки локальная копия не нужна
-    form.addEventListener('submit', function () {
-      localStorage.removeItem(draftKey);
+    if (restored) storeDraft(false);
+    form.addEventListener('input', function () { storeDraft(false); });
+    form.addEventListener('change', function () { storeDraft(false); });
+    setInterval(function () { storeDraft(false); }, 30000);
+    window.addEventListener('pagehide', function () { storeDraft(false); });
+    form.addEventListener('submit', function (event) {
+      if (uploadsInProgress > 0) {
+        event.preventDefault();
+        return;
+      }
+      if (needsConflictConfirmation && !confirm(restoreMessage)) {
+        event.preventDefault();
+        return;
+      }
+      needsConflictConfirmation = false;
+      storeDraft(true);
+      if (!event.submitter || event.submitter === saveBtn) {
+        try { sessionStorage.setItem(pendingKey, JSON.stringify({key: draftKey, receipt: receipt, activeKey: activeKey})); } catch (e) {}
+      }
     });
   }
 
@@ -406,6 +618,10 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
     var fd = new FormData();
     fd.append('file', file);
     fd.append('csrf', CSRF);
+    if (saveBtn) {
+      uploadsInProgress++;
+      saveBtn.disabled = true;
+    }
     fetch((window.DEENO_ADMIN_BASE || '/admin/') + 'media/upload/', {
       method: 'POST',
       body: fd,
@@ -415,7 +631,13 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
       .then(function (data) {
         if (data.error) onError(data.error); else onDone(data);
       })
-      .catch(function () { onError(dnT('Сеть недоступна.')); });
+      .catch(function () { onError(dnT('Сеть недоступна.')); })
+      .finally(function () {
+        if (saveBtn) {
+          uploadsInProgress--;
+          saveBtn.disabled = uploadsInProgress > 0;
+        }
+      });
   }
 
   // ---------- Drag & drop в редакторе ----------
@@ -435,15 +657,21 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
       });
     });
     function dropOne(file) {
-      var placeholder = '\n![' + dnTf('загрузка %s…', file.name) + ']()\n';
+      var placeholder = '\n![' + dnTf('загрузка %s…', file.name) + '](#deeno-upload-' + (++uploadSequence) + ')\n';
+      pendingInsertions.push(placeholder);
       insertAtCursor(contentArea, placeholder);
+      function finishInsertion(replacement) {
+        contentArea.value = contentArea.value.replace(placeholder, replacement);
+        pendingInsertions = pendingInsertions.filter(function (item) { return item !== placeholder; });
+        contentArea.dispatchEvent(new Event('input', { bubbles: true }));
+      }
       uploadFile(file, function (data) {
         var md = data.url.match(/\.pdf$/i)
           ? '[' + file.name + '](' + data.url + ')'
           : '![' + file.name.replace(/\.[^.]+$/, '') + '](' + data.url + ')';
-        contentArea.value = contentArea.value.replace(placeholder, '\n' + md + '\n');
+        finishInsertion('\n' + md + '\n');
       }, function (err) {
-        contentArea.value = contentArea.value.replace(placeholder, '');
+        finishInsertion('');
         alert(dnTf('Ошибка загрузки: %s', err));
       });
     }
@@ -505,15 +733,15 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
   }
 
   // ---------- Копирование URL ----------
-  document.querySelectorAll('.js-copy-url').forEach(function (btn) {
-    btn.addEventListener('click', function () {
+  document.addEventListener('click', function (event) {
+      var btn = event.target.closest('.js-copy-url');
+      if (!btn) return;
       var url = location.origin + btn.dataset.url;
       (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject())
         .then(function () {
           if (window.dnToast) window.dnToast(dnT('Скопировано!'));
         })
         .catch(function () { prompt(dnT('Скопируйте URL:'), url); });
-    });
   });
 
   // ---------- Панель форматирования Markdown ----------
@@ -664,7 +892,7 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
       var k = e.key.toLowerCase();
       if (k === 'b') { e.preventDefault(); mdAction('bold'); }
       else if (k === 'i') { e.preventDefault(); mdAction('italic'); }
-      else if (k === 'k') { e.preventDefault(); mdAction('link'); }
+      else if (k === 'k' && e.shiftKey) { e.preventDefault(); mdAction('link'); }
     });
 
     // Дропдаун уровня заголовка (сбрасывается на «Стиль» после применения)
@@ -716,6 +944,7 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
   // ---------- Выбор изображения из медиатеки ----------
   var pickModal = document.getElementById('media-pick-modal');
   var pickTargetId = '';
+  var pickSequence = 0;
 
   function applyPicked(url, name) {
     if (pickTargetId) {
@@ -735,7 +964,9 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
     document.querySelectorAll('.js-pick-media').forEach(function (btn) {
       btn.addEventListener('click', function () {
         pickTargetId = btn.dataset.target || '';
+        pickSequence++;
         pickModal.hidden = false;
+        pickLoad();
       });
     });
     pickModal.addEventListener('click', function (e) {
@@ -784,6 +1015,7 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
       var img = document.createElement('img');
       img.src = data.thumb || data.url;
       img.alt = file.name;
+      img.loading = 'lazy';
       prev.appendChild(img);
 
       var meta = document.createElement('span');
@@ -794,6 +1026,7 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
       var sz = document.createElement('span');
       sz.className = 'media-pick-item__size muted';
       sz.textContent = Math.round((file.size || 0) / 1024) + ' ' + dnT('КБ');
+      if (file.mtime) sz.textContent += ' · ' + new Date(file.mtime * 1000).toLocaleDateString(document.documentElement.lang);
       meta.appendChild(nm);
       meta.appendChild(sz);
 
@@ -805,18 +1038,25 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
       copy.className = 'btn btn--small btn--secondary media-pick-item__copy js-copy-url';
       copy.dataset.url = data.url;
       copy.title = dnT('Копировать URL');
-      copy.innerHTML = document.querySelector('.media-pick-item__copy')
-        ? document.querySelector('.media-pick-item__copy').innerHTML : '';
+      copy.setAttribute('aria-label', dnT('Копировать URL'));
+      copy.appendChild(document.getElementById('media-pick-copy-icon').content.cloneNode(true));
 
       wrap.appendChild(btn);
       wrap.appendChild(copy);
       return wrap;
     }
 
+    var pickLoad = dnLookup(pickModal, document.getElementById('media-pick-search'), 'media', function (items, loading) {
+      pickGrid.textContent = '';
+      items.forEach(function (item) { pickGrid.appendChild(buildPickItem(item, item)); });
+      document.getElementById('media-pick-empty').hidden = loading || items.length > 0;
+    });
+
     var pickInput  = document.getElementById('media-pick-input');
     var pickStatus = document.getElementById('media-pick-status');
     if (pickInput) {
       function pickUpload(file) {
+        var sequence = pickSequence;
         if (pickStatus) pickStatus.textContent = dnTf('Загрузка %s…', file.name);
         uploadFile(file, function (data) {
           if (pickStatus) pickStatus.textContent = '';
@@ -824,7 +1064,7 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
           if (grid) grid.prepend(buildPickItem(data, file));
           var empty = document.getElementById('media-pick-empty');
           if (empty) empty.hidden = true;
-          applyPicked(data.url, file.name);
+          if (!pickModal.hidden && sequence === pickSequence) applyPicked(data.url, file.name);
         }, function (err) {
           if (pickStatus) pickStatus.textContent = '';
           alert(dnTf('Ошибка загрузки: %s', err));
@@ -834,7 +1074,10 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
       // изображение сперва идёт в кадрирование, остальное — сразу на загрузку
       function pickHandleFile(file) {
         if (window.dnCroppable && window.dnCroppable(file)) {
-          window.dnCrop(file, pickUpload, null);
+          var sequence = pickSequence;
+          window.dnCrop(file, function (cropped) {
+            if (!pickModal.hidden && sequence === pickSequence) pickUpload(cropped);
+          }, null);
         } else {
           pickUpload(file);
         }
@@ -878,13 +1121,14 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
     var input = document.getElementById(inputId);
     var preview = document.getElementById(previewId);
     if (!input || !preview) return;
-    input.addEventListener('input', function () {
+    function refresh() {
       var v = input.value.trim();
       preview.hidden = v === '';
       if (v !== '') preview.src = v;
-    });
+    }
+    input.addEventListener('input', refresh);
     preview.addEventListener('error', function () { preview.hidden = true; });
-    if (!preview.hidden && preview.complete && preview.naturalWidth === 0) preview.hidden = true;
+    refresh();
   }
   wirePreview('post-cover', 'post-cover-preview');
   wirePreview('post-icon', 'post-icon-preview');
@@ -918,6 +1162,7 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
       btn.addEventListener('click', function () {
         ueHeading.textContent = dnT('Редактирование') + ': ' + (btn.dataset.username || '');
         ueUsername.value = btn.dataset.username || '';
+        ueForm.elements.original_username.value = ueUsername.value;
         ueUsername.readOnly = true;
         ueDisplay.value = btn.dataset.displayName || '';
         ueEmail.value = btn.dataset.email || '';
@@ -938,6 +1183,7 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
       btn.addEventListener('click', function () {
         ueHeading.textContent = dnT('Новый пользователь');
         ueUsername.value = '';
+        ueForm.elements.original_username.value = '';
         ueUsername.readOnly = false;
         ueDisplay.value = '';
         ueEmail.value = '';
@@ -1045,10 +1291,17 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
     var csrf   = tree.dataset.csrf;
     var manual = tree.dataset.manualPosts !== '0';
     var dragged = null;
+    var original = null;
+    var dropped = false;
+    var busy = false;
+    var version = tree.dataset.version;
     var fromList = null;
 
     tree.querySelectorAll('.structure__item').forEach(function (el) {
       el.addEventListener('dragstart', function (e) {
+        if (busy) { e.preventDefault(); return; }
+        original = snapshot();
+        dropped = false;
         dragged  = el;
         fromList = el.closest('.structure__items');
         el.classList.add('is-dragging');
@@ -1056,7 +1309,10 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
       });
       el.addEventListener('dragend', function () {
         el.classList.remove('is-dragging');
-        if (dragged) { dragged = null; save(); }
+        if (!dragged) return;
+        dragged = null;
+        if (dropped) save();
+        else restore();
       });
     });
 
@@ -1077,18 +1333,50 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
       }
     });
 
-    function save() {
-      var sections = [];
-      tree.querySelectorAll('.structure__section').forEach(function (sec) {
-        var posts = [];
-        sec.querySelectorAll('.structure__item').forEach(function (item) {
-          if (item.dataset.file) posts.push(item.dataset.file);
-        });
-        sections.push({ category: sec.dataset.category || '', posts: posts });
+    tree.addEventListener('drop', function (e) {
+      if (!dragged) return;
+      var list = e.target.closest('.structure__items');
+      if (!list || (!manual && list === fromList)) return;
+      e.preventDefault();
+      dropped = true;
+    });
+
+    function snapshot() {
+      return Array.prototype.map.call(tree.querySelectorAll('.structure__section'), function (sec) {
+        return { category: sec.dataset.category || '', list: sec.querySelector('.structure__items'),
+          nodes: Array.prototype.slice.call(sec.querySelectorAll('.structure__item')).filter(function (node) { return !!node.dataset.file; }) };
       });
+    }
+
+    function restore() {
+      if (!original) return;
+      original.forEach(function (sec) { sec.nodes.forEach(function (node) { sec.list.appendChild(node); }); });
+      original = null;
+    }
+
+    function save() {
+      var previous = {};
+      original.forEach(function (sec) {
+        sec.nodes.forEach(function (node, i) { previous[node.dataset.file] = [sec.category, i]; });
+      });
+      var sections = [];
+      snapshot().forEach(function (sec, sectionIndex) {
+        var before = original[sectionIndex].nodes;
+        if (before.length === sec.nodes.length && before.every(function (node, i) { return node === sec.nodes[i]; })) return;
+        var posts = [];
+        sec.nodes.forEach(function (node, i) {
+          var old = previous[node.dataset.file];
+          if (old && (old[0] !== sec.category || (manual && Number(node.dataset.position) !== i))) {
+            posts.push({file: node.dataset.file, position: i});
+          }
+        });
+        if (posts.length) sections.push({category: sec.category, posts: posts});
+      });
+      if (!sections.length) { original = null; return; }
+      busy = true;
       var body = new URLSearchParams();
       body.set('csrf', csrf);
-      body.set('data', JSON.stringify({ sections: sections }));
+      body.set('data', JSON.stringify({ version: version, sections: sections }));
       fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -1096,8 +1384,25 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
         credentials: 'same-origin'
       })
         .then(function (r) { return r.json(); })
-        .then(function (d) { flash(!!(d && d.ok)); })
-        .catch(function () { flash(false); });
+        .then(function (d) {
+          if (!d || !d.ok) throw new Error('conflict');
+          version = d.version;
+          if (manual) {
+            var positions = {};
+            sections.forEach(function (sec) { sec.posts.forEach(function (post) { positions[post.file] = post.position; }); });
+            snapshot().forEach(function (sec) { sec.nodes.forEach(function (node) {
+              if (Object.prototype.hasOwnProperty.call(positions, node.dataset.file)) node.dataset.position = positions[node.dataset.file];
+            }); });
+          }
+          original = null;
+          busy = false;
+          flash(true);
+        })
+        .catch(function () {
+          restore();
+          busy = false;
+          flash(false);
+        });
     }
 
     function flash(ok) {
@@ -1153,14 +1458,6 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
         vis[relActive].scrollIntoView({ block: 'nearest' });
       }
     };
-    var relFilter = function () {
-      var q = (relSearch ? relSearch.value : '').trim().toLowerCase();
-      relItems.forEach(function (item) {
-        item.hidden = q !== '' && (item.dataset.search || '').indexOf(q) === -1;
-      });
-      relActive = 0;
-      relHighlight();
-    };
     var relClose = function () { relModal.hidden = true; };
     var relToggle = function (item) {
       if (!item) return;
@@ -1172,29 +1469,40 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
       relClose();
     };
 
-    // Подпись рубрики держим отдельно: строка «добавлен» её временно заменяет
-    relItems.forEach(function (item) {
-      var meta = item.querySelector('.jump__meta');
-      item.dataset.category = meta ? meta.textContent : '';
-      item.addEventListener('click', function () { relToggle(item); });
-      // Наведение переносит выделение на строку — как в джамп-баре,
-      // иначе клавиатура и мышь спорят за подсветку
-      item.addEventListener('mousemove', function () {
-        var at = relVisible().indexOf(item);
-        if (at !== -1 && at !== relActive) { relActive = at; relHighlight(); }
+    var relList = document.getElementById('related-list');
+    var relLoad = dnLookup(relModal, relSearch, 'related', function (items, loading) {
+      relList.textContent = '';
+      relItems = items.map(function (item) {
+        var row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'jump__item';
+        row.setAttribute('role', 'option');
+        row.dataset.slug = item.slug;
+        row.dataset.category = item.category;
+        var title = document.createElement('span');
+        title.textContent = item.title;
+        var category = document.createElement('span');
+        category.className = 'jump__meta';
+        category.textContent = item.category;
+        row.append(title, category);
+        row.addEventListener('click', function () { relToggle(row); });
+        relList.appendChild(row);
+        return row;
       });
-    });
+      if (!relItems.length && !loading) relList.textContent = dnT('Ничего не найдено.');
+      relActive = 0;
+      relMark();
+      relHighlight();
+    }, { except: relModal.dataset.except || '' });
 
     if (relBtn) {
       relBtn.addEventListener('click', function () {
         relModal.hidden = false;
         if (relSearch) { relSearch.value = ''; relSearch.focus(); }
-        relMark();
-        relFilter();
+        relLoad();
       });
     }
     if (relSearch) {
-      relSearch.addEventListener('input', relFilter);
       relSearch.addEventListener('keydown', function (e) {
         var vis = relVisible();
         if (e.key === 'ArrowDown') { e.preventDefault(); relActive = Math.min(relActive + 1, vis.length - 1); relHighlight(); }
@@ -1252,6 +1560,19 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
     ceSlug.addEventListener('input', ceSyncTouched);
     ceTitle.addEventListener('input', function () {
       if (!ceSlugTouched) ceSlug.value = slugify(ceTitle.value);
+    });
+
+    ceForm.addEventListener('submit', function (e) {
+      var target = slugify(ceSlug.value);
+      var merge = document.getElementById('category-merge-target');
+      merge.value = '';
+      if (!ceFrom.value || ceFrom.value === target) return;
+      var exists = Array.prototype.some.call(document.querySelectorAll('.js-category-edit'), function (btn) {
+        return btn.dataset.slug === target;
+      });
+      if (!exists) return;
+      if (!confirm(dnT('Объединить категории?'))) { e.preventDefault(); return; }
+      merge.value = target;
     });
 
     document.querySelectorAll('.js-category-edit').forEach(function (btn) {
@@ -1326,21 +1647,21 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
   function open() {
     modal.hidden = false;
     input.value = '';
-    render('');
+    load();
     input.focus();
   }
   function close() { modal.hidden = true; }
 
   // Список строится DOM-узлами: заголовки не должны интерпретироваться как HTML
-  function render(query) {
-    var q = query.trim().toLowerCase();
+  function render(results, loading) {
+    var q = input.value.trim().toLowerCase();
     shown = items.filter(function (it) {
       return q === '' || it.title.toLowerCase().indexOf(q) !== -1;
-    }).slice(0, 12);
+    }).concat(results);
     active = 0;
 
     list.textContent = '';
-    if (!shown.length) {
+    if (!shown.length && !loading) {
       var empty = document.createElement('div');
       empty.className = 'jump__empty';
       empty.textContent = dnT('Ничего не найдено.');
@@ -1385,12 +1706,12 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
   if (trigger) trigger.addEventListener('click', open);
 
   document.addEventListener('keydown', function (e) {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    if (!e.defaultPrevented && !e.shiftKey && !e.altKey && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       if (modal.hidden) open(); else close();
       return;
     }
-    if (modal.hidden) return;
+    if (modal.hidden || e.defaultPrevented || e.target !== input) return;
     if (e.key === 'Escape') { close(); return; }
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive(Math.min(active + 1, shown.length - 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(Math.max(active - 1, 0)); }
@@ -1400,7 +1721,7 @@ function dnTf(s, v) { return dnT(s).replace('%s', String(v)); }
     }
   });
 
-  input.addEventListener('input', function () { render(input.value); });
+  var load = dnLookup(modal, input, 'jump', render);
   modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
 })();
 

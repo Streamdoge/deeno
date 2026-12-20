@@ -42,13 +42,16 @@ if ($action === 'categories') {
         if (!$security->verifyCsrf($_POST['csrf'] ?? null)) {
             csrfFail();
         }
+        if (!hash_equals($cms->structureVersion(), (string)($_POST['version'] ?? ''))) {
+            adminRedirect($adminBase . 'categories/?error=1');
+        }
         $from        = (string)($_POST['from'] ?? '');
         $title       = trim((string)($_POST['title'] ?? ''));
         $slug        = (string)($_POST['slug'] ?? '');
         $description = trim((string)($_POST['description'] ?? ''));
         $position    = (int)($_POST['position'] ?? 0);
         $icon        = trim((string)($_POST['icon'] ?? ''));
-        $result      = $catController->save($from, $title, $slug, $description, $position, $icon);
+        $result      = $catController->save($from, $title, $slug, $description, $position, $icon, (string)($_POST['merge_target'] ?? ''));
         if (!isset($result['error'])) {
             // Смена ссылки — это переименование категории и 301 на сайте,
             // поэтому в журнале видно оба слага
@@ -62,19 +65,20 @@ if ($action === 'categories') {
         if (!$security->verifyCsrf($_POST['csrf'] ?? null)) {
             csrfFail();
         }
+        if (!hash_equals($cms->structureVersion(), (string)($_POST['version'] ?? ''))) {
+            adminRedirect($adminBase . 'categories/?error=1');
+        }
         $from = (string)($_POST['from'] ?? '');
         // Виртуальная категория постов без рубрики (Post::DEFAULT_CATEGORY) — удалять нечего
-        if ($from !== '' && $from !== Post::DEFAULT_CATEGORY) {
-            $catController->delete($from);
-            activityLog('category.deleted', $from);
-        }
+        if (!$catController->delete($from)) adminRedirect($adminBase . 'categories/?error=1');
+        activityLog('category.deleted', $from);
         adminRedirect($adminBase . 'categories/?deleted=1');
     }
 
     adminRender('categories', $common + [
         'title'      => t('Категории'),
         'categories' => $catController->all(),
-        'mediaList'  => (new MediaManager())->all(),
+        'structureVersion' => $cms->structureVersionForView(),
         'saved'      => isset($_GET['saved']),
         'deleted'    => isset($_GET['deleted']),
         'error'      => isset($_GET['error']),

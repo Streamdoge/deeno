@@ -1,4 +1,4 @@
-/* deeno-author — тема deeno. Собственный код. */
+/* Общие действия тем deeno-author и deeno-mag. Копии нужны для автономных пакетов. */
 (function () {
   'use strict';
 
@@ -79,7 +79,11 @@
     if (searchOverlay) { searchOverlay.hidden = false; sync(); if (field) field.focus(); }
   }
   function closeSearch() {
-    if (searchOverlay && !searchOverlay.hidden) { searchOverlay.hidden = true; sync(); }
+    if (searchOverlay && !searchOverlay.hidden) {
+      searchOverlay.hidden = true;
+      sync();
+      if (openBtn) openBtn.focus();
+    }
   }
   if (openBtn) openBtn.addEventListener('click', openSearch);
   if (searchOverlay) {

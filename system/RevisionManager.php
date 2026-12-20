@@ -49,9 +49,18 @@ class RevisionManager
      * Снять копию текущего файла материала перед его перезаписью.
      * Возвращает id ревизии или null (история выключена, файла нет, нет прав).
      */
-    public function snapshot(string $type, string $filename, string $author = ''): ?string
+    public function snapshot(string $type, string $filename, string $author = '', bool $deferPrune = false): ?string
     {
-        if (!$this->enabled()) return null;
+        if (!$this->enabled() || !SiteLock::acquire()) return null;
+        try {
+            return $this->snapshotLocked($type, $filename, $author, $deferPrune);
+        } finally {
+            SiteLock::release();
+        }
+    }
+
+    private function snapshotLocked(string $type, string $filename, string $author, bool $deferPrune): ?string
+    {
 
         $key = $this->key($filename);
         $dir = $this->dirFor($type, $key);
@@ -75,12 +84,24 @@ class RevisionManager
 
         $id   = $this->makeId($dir, $author);
         $path = $dir . $id . '.md';
-        if (@file_put_contents($path, $content, LOCK_EX) === false) {
+        if (!DataFile::writeText($path, $content)) {
             return null;
         }
 
-        $this->prune($type, $key);
+        if (!$deferPrune) $this->prune($type, $key);
         return $id;
+    }
+
+    /** Для подтверждённой правки требуется пригодная копия, когда история включена. */
+    public function snapshotRequired(string $type, string $filename, string $author = ''): bool
+    {
+        if (!$this->enabled()) return true;
+        if ($this->snapshot($type, $filename, $author, true) !== null) return true;
+        $last = $this->latest($type, $filename);
+        $source = $this->sourcePath($type, $filename);
+        if ($last === null || $source === null) return false;
+        $raw = @file_get_contents($source);
+        return $raw !== false && $this->read($type, $filename, $last) === $raw;
     }
 
     /**
@@ -128,7 +149,7 @@ class RevisionManager
 
     /**
      * Перенести историю под новое имя файла (страница сменила slug).
-     * Если у нового имени история уже есть — оставляем её, старую удаляем.
+     * При коллизии обе истории сохраняются.
      */
     public function rename(string $type, string $oldFilename, string $newFilename): bool
     {
@@ -136,10 +157,7 @@ class RevisionManager
         $to   = $this->dirFor($type, $this->key($newFilename));
         if ($from === null || $to === null || $from === $to || !is_dir($from)) return false;
 
-        if (is_dir($to)) {
-            $this->removeDir($from);
-            return false;
-        }
+        if (is_dir($to)) return false;
         return @rename($from, $to);
     }
 
@@ -147,7 +165,7 @@ class RevisionManager
     public function forget(string $type, string $filename): bool
     {
         $dir = $this->dirFor($type, $this->key($filename));
-        return $dir !== null && is_dir($dir) && $this->removeDir($dir);
+        return $dir !== null && (!is_dir($dir) || $this->removeDir($dir));
     }
 
     /** Сколько места занимает история, байт */
@@ -166,8 +184,9 @@ class RevisionManager
     // ----------------------------------------------------------------
 
     /** Оставить только последние keep версий */
-    private function prune(string $type, string $filename): void
+    public function prune(string $type, string $filename): void
     {
+        if (!$this->enabled()) return;
         $items = $this->all($type, $filename);
         if (count($items) <= $this->keep) return;
 
@@ -195,11 +214,19 @@ class RevisionManager
         $stamp = date('Ymd-His');
         $slug  = $this->authorSlug($author);
         $tail  = $slug !== '' ? '-' . $slug : '';
-        for ($n = 0; $n < 1000; $n++) {
-            $id = $stamp . '-' . sprintf('%03d', $n) . $tail;
-            if (!is_file($dir . $id . '.md')) return $id;
+        $files = glob($dir . '/*.md') ?: [];
+        rsort($files, SORT_STRING);
+        $last = $files === [] ? '' : basename($files[0], '.md');
+        $n = 0;
+        if (preg_match('/^(\d{8}-\d{6})-(\d{3})/', $last, $m) && $m[1] >= $stamp) {
+            $stamp = $m[1];
+            $n = (int)$m[2] + 1;
+            if ($n >= 1000) {
+                $stamp = date('Ymd-His', $this->idToTime($last) + 1);
+                $n = 0;
+            }
         }
-        return $stamp . '-999' . $tail;
+        return $stamp . '-' . sprintf('%03d', $n) . $tail;
     }
 
     private function authorSlug(string $author): string

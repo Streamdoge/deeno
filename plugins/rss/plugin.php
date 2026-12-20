@@ -38,8 +38,7 @@ PluginManager::route('*/rss.xml', function (array $segments): void {
     // Рубрика есть, если у неё заведены метаданные ИЛИ есть посты — как решает
     // роутер. Виртуальная рубрика (посты без рубрики) метаданных не имеет
     // никогда, поэтому для неё остаётся только вторая половина проверки.
-    $filter = $slug === Post::DEFAULT_CATEGORY ? '' : $slug;
-    $known = (new CategoryManager())->exists($slug) || $cms->posts(0, ['category' => $filter]) !== [];
+    $known = (new CategoryManager())->exists($slug) || $cms->posts(0, ['category' => $slug]) !== [];
     if (!$known) {
         http_response_code(404);
         echo 'Feed not found.';
@@ -77,9 +76,8 @@ Hooks::add('site.head', function (string $html): string {
         // спрашиваем метаданные или наличие постов, как это делает роутер.
         global $cms;
         $slug   = $segments[0];
-        $filter = $slug === Post::DEFAULT_CATEGORY ? '' : $slug;
         $exists = (new CategoryManager())->exists($slug)
-            || ($cms instanceof ContentManager && $cms->posts(0, ['category' => $filter]) !== []);
+            || ($cms instanceof ContentManager && $cms->posts(0, ['category' => $slug]) !== []);
         if ($exists) {
             $meta = (new CategoryManager())->get($slug);
             $tags .= '<link rel="alternate" type="application/rss+xml" title="'

@@ -92,9 +92,16 @@ class MediaManager
             return ['error' => sprintf(($this->tr)('Недопустимый тип файла. Разрешены: %s.'), implode(', ', array_keys(self::ALLOWED)))];
         }
 
+        if (!function_exists('finfo_open') || !function_exists('finfo_file')) {
+            return ['error' => ($this->tr)('Расширение PHP fileinfo не установлено.')];
+        }
+        if ($ext === 'svg' && (!class_exists('DOMDocument') || !class_exists('DOMXPath'))) {
+            return ['error' => ($this->tr)('Расширение PHP DOM не установлено.')];
+        }
+
         // MIME проверяется по содержимому, а не по расширению (раздел 14.5 ТЗ)
-        $finfo = finfo_open(FILEINFO_MIME_TYPE);
-        $mime  = $finfo ? (string)finfo_file($finfo, (string)$file['tmp_name']) : '';
+        $finfo = @finfo_open(FILEINFO_MIME_TYPE);
+        $mime  = $finfo ? (string)@finfo_file($finfo, (string)$file['tmp_name']) : '';
         if (!in_array($mime, self::ALLOWED[$ext], true)) {
             return ['error' => 'Содержимое файла не соответствует расширению.'];
         }
@@ -106,6 +113,11 @@ class MediaManager
         if ($ext === 'ico' && $mime === 'application/octet-stream'
             && !self::hasIcoSignature((string)$file['tmp_name'])) {
             return ['error' => ($this->tr)('Файл не является иконкой ICO.')];
+        }
+
+        // SVG проверяется до переноса в публичный каталог.
+        if ($ext === 'svg' && !$this->sanitizeSvg((string)$file['tmp_name'])) {
+            return ['error' => ($this->tr)('Не удалось обработать SVG-файл.')];
         }
 
         // Переименование: транслит имени + случайный суффикс
@@ -125,14 +137,6 @@ class MediaManager
             : @rename((string)$file['tmp_name'], $dest); // для тестов вне HTTP-загрузки
         if (!$moved) {
             return ['error' => 'Не удалось сохранить файл.'];
-        }
-
-        // SVG — единственный формат, который браузер исполняет как документ:
-        // внутри может быть <script> или onload. Чистим сразу после сохранения,
-        // до того как файл станет доступен по URL.
-        if ($ext === 'svg' && !$this->sanitizeSvg($dest)) {
-            @unlink($dest);
-            return ['error' => ($this->tr)('Не удалось обработать SVG-файл.')];
         }
 
         // Оптимизация фотографии: EXIF-поворот, даунскейл, пережатие.
@@ -176,7 +180,7 @@ class MediaManager
             ];
         }
 
-        usort($items, fn($a, $b) => $b['mtime'] <=> $a['mtime']);
+        usort($items, fn($a, $b) => ($b['mtime'] <=> $a['mtime']) ?: strcmp($a['url'], $b['url']));
         return $items;
     }
 
@@ -209,7 +213,8 @@ class MediaManager
                 // В thumbnails не заходим вовсе: это служебные превью, а не
                 // содержимое медиатеки. Симлинки пропускаем — по ним можно
                 // уйти за пределы /media/ или зациклиться.
-                if ($entry->isLink()) return false;
+                if ($entry->isLink() || str_starts_with($entry->getFilename(), '.')
+                    || preg_match('~[.](php|phtml|php[0-9]|phar|cgi|pl|py)([.]|$)~i', $entry->getFilename())) return false;
                 if ($entry->isDir())  return $entry->getFilename() !== 'thumbnails';
 
                 return (bool)preg_match('~\.(jpg|jpeg|png|gif|webp|pdf|svg|ico)$~i', $entry->getFilename());
@@ -431,7 +436,7 @@ class MediaManager
         }
 
         $clean = $doc->saveXML();
-        return $clean !== false && @file_put_contents($path, $clean, LOCK_EX) !== false;
+        return $clean !== false && @file_put_contents($path, $clean, LOCK_EX) === strlen($clean);
     }
 
     private function thumbName(string $rel): string
@@ -454,7 +459,7 @@ class MediaManager
                 'jpg', 'jpeg' => @imagecreatefromjpeg($path),
                 'png'         => @imagecreatefrompng($path),
                 'gif'         => @imagecreatefromgif($path),
-                'webp'        => @imagecreatefromwebp($path),
+                'webp'        => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($path) : false,
                 default       => false,
             };
         }
@@ -483,10 +488,10 @@ class MediaManager
         $thumbFile = $this->thumbsDir . $this->thumbName($rel);
 
         $ok = match ($ext) {
-            'jpg', 'jpeg' => imagejpeg($dst, $thumbFile, 82),
-            'png'         => imagepng($dst, $thumbFile),
-            'gif'         => imagegif($dst, $thumbFile),
-            'webp'        => imagewebp($dst, $thumbFile, 82),
+            'jpg', 'jpeg' => @imagejpeg($dst, $thumbFile, 82),
+            'png'         => @imagepng($dst, $thumbFile),
+            'gif'         => @imagegif($dst, $thumbFile),
+            'webp'        => function_exists('imagewebp') ? @imagewebp($dst, $thumbFile, 82) : false,
             default       => false,
         };
 

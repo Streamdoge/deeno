@@ -54,13 +54,13 @@ $visibleCategories = array_filter(
           <td class="muted"><?= $cat['description'] !== '' ? e(mb_strimwidth($cat['description'], 0, 80, '…')) : '—' ?></td>
           <td class="muted"><?= (int)$cat['count'] ?></td>
           <td class="table__actions">
-            <button class="btn btn--small btn--secondary js-category-edit"
+            <button class="btn btn--small btn--secondary js-category-edit" aria-label="<?= e(t('Редактировать')) ?>"
                     data-slug="<?= e((string)$slug) ?>"
                     data-title="<?= e($cat['title']) ?>"
                     data-description="<?= e($cat['description']) ?>"
                     data-position="<?= (int)($cat['position'] ?? 0) ?>"
                     data-icon="<?= e((string)($cat['icon'] ?? '')) ?>"><?= icon('pen') ?></button>
-            <button class="btn btn--small btn--danger js-category-delete"
+            <button class="btn btn--small btn--danger js-category-delete" aria-label="<?= e(t('Удалить')) ?>"
                     data-slug="<?= e((string)$slug) ?>"
                     data-title="<?= e($cat['title']) ?>"><?= icon('trash') ?></button>
           </td>
@@ -79,7 +79,9 @@ $visibleCategories = array_filter(
     <form method="post" action="<?= e($adminBase) ?>categories/save/" id="category-edit-form"
           data-save-url="<?= e($adminBase) ?>categories/save/" data-create-url="<?= e($adminBase) ?>categories/create/">
       <?= $security->csrfField() ?>
+      <input type="hidden" name="version" value="<?= e($structureVersion) ?>">
       <input type="hidden" name="from" id="category-edit-from" value="">
+      <input type="hidden" name="merge_target" id="category-merge-target" value="">
       <label class="field">
         <span class="field__label"><?= e(t('Название')) ?></span>
         <input type="text" name="title" id="category-edit-title" required>
@@ -121,6 +123,7 @@ $visibleCategories = array_filter(
     <p class="modal__text">«<span id="category-delete-title"></span>» <?= e(t('— посты перейдут в категорию по умолчанию.')) ?></p>
     <form method="post" action="<?= e($adminBase) ?>categories/delete/">
       <?= $security->csrfField() ?>
+      <input type="hidden" name="version" value="<?= e($structureVersion) ?>">
       <input type="hidden" name="from" id="category-delete-from" value="">
       <div class="modal__actions">
         <button type="button" class="btn btn--secondary btn--icon js-modal-close" title="<?= e(t('Отмена')) ?>" aria-label="<?= e(t('Отмена')) ?>"><?= icon('x') ?></button>

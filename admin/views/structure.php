@@ -28,6 +28,7 @@ $statuses = statusLabels();
   <div class="structure" id="structure"
        data-url="<?= e($adminBase) ?>reorder/"
        data-csrf="<?= e($security->csrfToken()) ?>"
+       data-version="<?= e($structureVersion) ?>"
        data-manual-posts="<?= $manualPosts ? '1' : '0' ?>"
        data-manual-sections="<?= $manualSections ? '1' : '0' ?>">
     <?php foreach ($tree as $section): ?>
@@ -39,7 +40,7 @@ $statuses = statusLabels();
         </div>
         <div class="structure__items">
           <?php foreach ($section['posts'] as $post): ?>
-            <div class="structure__item" draggable="true" data-file="<?= e(basename($post->filePath)) ?>">
+            <div class="structure__item" draggable="true" data-file="<?= e(basename($post->filePath)) ?>" data-position="<?= (int)$post->position ?>">
               <span class="structure__grip" aria-hidden="true"><?= icon('menu') ?></span>
               <a class="structure__name" href="<?= e($adminBase) ?>posts/edit/?file=<?= e(urlencode(basename($post->filePath))) ?>">
                 <?= e($post->title !== '' ? $post->title : $post->slug) ?>
@@ -50,9 +51,7 @@ $statuses = statusLabels();
               <span class="structure__date muted"><?= e($post->date()) ?></span>
             </div>
           <?php endforeach; ?>
-          <?php if (empty($section['posts'])): ?>
-            <p class="structure__empty muted"><?= e(t('Пусто — перетащите статью сюда.')) ?></p>
-          <?php endif; ?>
+          <p class="structure__empty muted"<?= empty($section['posts']) ? '' : ' hidden' ?>><?= e(t('Пусто — перетащите статью сюда.')) ?></p>
         </div>
       </div>
     <?php endforeach; ?>

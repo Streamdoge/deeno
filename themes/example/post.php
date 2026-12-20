@@ -34,7 +34,7 @@ $categoryManager = new CategoryManager();
   <?php if (!empty($post->tags)): ?>
     <div class="post-tags">
       <?php foreach ($post->tags as $tag): ?>
-        <a href="<?= $e($site->url . '/tag/' . $tag . '/') ?>" class="tag"><?= $e($tag) ?></a>
+        <a href="<?= $e($site->url . '/tag/' . rawurlencode((string)$tag) . '/') ?>" class="tag"><?= $e($tag) ?></a>
       <?php endforeach; ?>
     </div>
   <?php endif; ?>

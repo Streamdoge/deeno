@@ -1,4 +1,5 @@
 {
+    "id": "share-buttons",
     "name": "Share buttons",
     "description": "Adds sharing links at the end of an article. No tracking — plain share URLs, icons come from the system. Networks and the label are configurable.",
     "version": "2.0",

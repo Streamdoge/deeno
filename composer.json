@@ -8,11 +8,13 @@
     "require": {
         "php": ">=8.0",
         "ext-mbstring": "*",
-        "ext-json": "*"
+        "ext-json": "*",
+        "ext-session": "*"
     },
     "suggest": {
         "ext-gd": "Photo optimization and thumbnail generation on media upload",
         "ext-zip": "Backups and installing themes/plugins from ZIP",
+        "ext-dom": "Safe SVG sanitization on upload",
         "ext-fileinfo": "Checking the MIME type of uploaded files by content",
         "ext-exif": "Respecting EXIF orientation when processing photos"
     },
@@ -25,11 +27,13 @@
             "php tests/managers.php"
         ],
         "smoke": "bash tests/smoke.sh",
+        "release-check": "bash tests/release.sh",
         "lint": "find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l"
     },
     "scripts-descriptions": {
         "test": "Unit checks: pure logic (run.php) + file managers in a sandbox (managers.php)",
         "smoke": "HTTP integration: spins up an isolated copy and hits real routes",
+        "release-check": "Clean install, recovery mode, cron and archive restoration",
         "lint": "php -l over all PHP files"
     },
     "config": {

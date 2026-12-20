@@ -33,7 +33,7 @@ if ($action === 'activity') {
         if (!$security->verifyCsrf($_POST['csrf'] ?? null)) {
             csrfFail();
         }
-        $log->clear();
+        if (!$log->clear()) adminRedirect($adminBase . 'activity/?error=1');
         // Саму очистку записываем сразу после: журнал не должен уметь
         // бесследно исчезать по клику
         $log->record('activity.cleared');
@@ -60,6 +60,7 @@ if ($action === 'activity') {
         'fGroup'     => $filter['group'],
         'fSearch'    => $filter['q'],
         'cleared'    => isset($_GET['cleared']),
+        'error'      => isset($_GET['error']),
     ]);
     exit;
 }

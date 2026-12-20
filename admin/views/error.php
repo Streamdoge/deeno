@@ -19,10 +19,10 @@ defined('FFC_ADMIN') or exit;
   <script nonce="<?= e($nonce) ?>">
     try { document.documentElement.dataset.theme = localStorage.getItem('deeno-theme') || 'light'; } catch (e) {}
   </script>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <title><?= e($title) ?> / <?= e($site) ?></title>
-  <link rel="stylesheet" href="<?= e($base) ?>assets/admin.css?v=<?= (int)@filemtime(dirname(__DIR__) . '/assets/admin.css') ?>">
+  <link rel="stylesheet" href="<?= e(adminAsset('admin.css')) ?>">
 </head>
 <body class="login-page">
 <div class="login-card">

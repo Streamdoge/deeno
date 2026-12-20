@@ -13,7 +13,9 @@ $groups = ActivityLog::groups();
 
 ?>
 
-<?php if ($cleared): ?>
+<?php if (!empty($error)): ?>
+  <div class="alert alert--danger"><?= e(t('Не удалось очистить журнал.')) ?></div>
+<?php elseif ($cleared): ?>
   <div class="alert alert--success" data-toast><?= e(t('Журнал очищен.')) ?></div>
 <?php endif; ?>
 

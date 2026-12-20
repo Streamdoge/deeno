@@ -55,7 +55,7 @@ defined('FFC_ADMIN') or exit;
       <div class="sysinfo__row"><dt><?= e(t('Последний вход')) ?></dt><dd><?= !empty($me['last_login']) ? e(date('d.m.Y H:i', strtotime((string)$me['last_login']))) : '—' ?></dd></div>
     </dl>
     <p class="muted" style="margin-bottom:0">
-      <?= e(t('Сессия действует 2 часа без активности и не дольше 24 часов с момента входа.')) ?>
+      <?= e(t('Сессия действует 1 час без активности и не дольше 24 часов с момента входа.')) ?>
     </p>
   </div>
 </div>

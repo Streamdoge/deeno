@@ -45,6 +45,9 @@ defined('FFC_ADMIN') or exit;
               <span class="plugin-item__version">v<?= e($p['version']) ?></span>
             <?php endif; ?>
           </div>
+          <?php if (!$p['valid']): ?>
+            <p class="muted"><?= e(t('Некорректный манифест расширения.')) ?></p>
+          <?php endif; ?>
           <?php if ($p['description'] !== ''): ?>
             <p class="plugin-item__desc"><?= e($p['description']) ?></p>
           <?php endif; ?>

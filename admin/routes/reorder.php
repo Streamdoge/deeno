@@ -34,6 +34,13 @@ if ($action === 'reorder' && $isPost) {
         exit;
     }
 
+    $version = $payload['version'] ?? '';
+    if (!is_string($version) || !hash_equals($cms->structureVersion(), $version)) {
+        http_response_code(409);
+        echo json_encode(['error' => 'conflict']);
+        exit;
+    }
+
     // Номера пишем ТОЛЬКО там, где выбран ручной порядок: при сортировке по
     // алфавиту или датам дерево всё равно рендерится расчётом, и записанный
     // position игнорировался бы — перестановка «откатывалась» на глазах у
@@ -43,40 +50,92 @@ if ($action === 'reorder' && $isPost) {
     $manualPosts    = (string)($config['article_order'] ?? 'manual') === 'manual';
     $manualSections = (string)($config['category_order'] ?? 'alpha') === 'manual';
 
-    $catMgr    = new CategoryManager();
+    $catMgr = new CategoryManager();
     $redirects = new RedirectManager();
-    $prefix    = ContentManager::normalizePrefix($config['post_prefix'] ?? '');
+    $prefix = ContentManager::normalizePrefix($config['post_prefix'] ?? '');
+    $posts = [];
+    foreach ((new ContentManager($config))->posts(0, ['status' => 'all']) as $post) {
+        $posts[basename($post->filePath)] = $post;
+    }
+    $knownCategories = array_fill_keys(array_keys($catMgr->all()), true);
+    $knownCategories[Post::DEFAULT_CATEGORY] = true;
+    foreach ($posts as $post) $knownCategories[$post->category !== '' ? $post->category : Post::DEFAULT_CATEGORY] = true;
+    $planned = [];
+    $positions = [];
+    $seen = [];
+    $failure = function (): void {
+        http_response_code(409);
+        echo json_encode(['error' => 'conflict']);
+        exit;
+    };
+
     foreach ($payload['sections'] as $i => $sec) {
-        $cat      = (string)($sec['category'] ?? '');
-        $storeCat = $cat === Post::DEFAULT_CATEGORY ? '' : $cat;
-        // Порядок раздела (только у явных категорий, не у «Без категории»)
-        if ($manualSections && $cat !== '' && $cat !== Post::DEFAULT_CATEGORY && $catMgr->exists($cat)) {
-            $catMgr->setPosition($cat, (int)$i);
-        }
-        foreach ((array)($sec['posts'] ?? []) as $j => $file) {
-            $post = $cms->postByFilename((string)$file);
-            if ($post === null) continue;
-            $oldCat  = $post->category !== '' ? $post->category : Post::DEFAULT_CATEGORY;
-            $newCat  = $cat !== '' ? $cat : Post::DEFAULT_CATEGORY;
-            $moved   = $oldCat !== $newCat;
-            // Перенос в другой раздел меняет URL → 301-редирект
-            if ($moved) {
-                // Приставка адресов из настроек — в путях редиректа тоже,
-                // иначе 301 будет вести на несуществующий адрес
-                $head = '/' . ($prefix !== '' ? $prefix . '/' : '');
-                $to   = $head . ($storeCat !== '' ? $storeCat : Post::DEFAULT_CATEGORY) . '/' . $post->slug . '/';
-                $redirects->add($head . $oldCat . '/' . $post->slug . '/', $to);
-                if ($prefix !== '') {
-                    // Ссылки, розданные до включения приставки
-                    $redirects->add('/' . $oldCat . '/' . $post->slug . '/', $to);
-                }
-            }
+        $cat = (string)($sec['category'] ?? '');
+        $category = $cat !== '' ? $cat : Post::DEFAULT_CATEGORY;
+        if (!isset($knownCategories[$category]) || ContentManager::reservedSegment($category, $config, true)) $failure();
+        if ($manualSections && isset($sec['position']) && $catMgr->exists($cat)
+            && $catMgr->get($cat)['position'] !== (int)$sec['position']) $positions[$cat] = (int)$sec['position'];
+        foreach ((array)($sec['posts'] ?? []) as $j => $entry) {
+            $file = is_array($entry) ? ($entry['file'] ?? '') : $entry;
+            $position = is_array($entry) ? ($entry['position'] ?? null) : $j;
+            if (!is_string($file) || !is_int($position) || $position < 0) $failure();
+            if (isset($seen[$file]) || !isset($posts[$file])) $failure();
+            $seen[$file] = true;
+            $post = $posts[$file];
+            $oldCat = $post->category !== '' ? $post->category : Post::DEFAULT_CATEGORY;
             $meta = [];
-            if ($manualPosts) $meta['position'] = (int)$j;
-            if ($moved)       $meta['category'] = $storeCat;
-            if ($meta !== []) $cms->updatePostMeta((string)$file, $meta);
+            if ($manualPosts && $post->position !== $position) $meta['position'] = $position;
+            if ($oldCat !== $category) $meta['category'] = $category === Post::DEFAULT_CATEGORY ? '' : $category;
+            if ($meta !== []) $planned[$file] = $meta;
         }
     }
-    echo json_encode(['ok' => true, 'positions' => $manualPosts]);
+
+    $addresses = [];
+    foreach ($posts as $file => $post) {
+        $cat = $planned[$file]['category'] ?? $post->category;
+        $cat = $cat !== '' ? $cat : Post::DEFAULT_CATEGORY;
+        $address = $cat . '/' . $post->slug;
+        if (isset($addresses[$address]) && (isset($planned[$file]['category']) || isset($planned[$addresses[$address]]['category']))) {
+            $failure();
+        }
+        $addresses[$address] = $file;
+    }
+
+    $originals = [];
+    foreach ($planned as $file => $meta) {
+        $path = $posts[$file]->filePath;
+        $raw = @file_get_contents($path);
+        if ($raw === false || !is_writable($path) || !is_writable(dirname($path))) $failure();
+        $originals[$file] = $raw;
+    }
+    $links = [];
+    foreach ($planned as $file => $meta) {
+        if (!array_key_exists('category', $meta)) continue;
+        $post = $posts[$file];
+        $oldCat = $post->category !== '' ? $post->category : Post::DEFAULT_CATEGORY;
+        $newCat = $meta['category'] !== '' ? $meta['category'] : Post::DEFAULT_CATEGORY;
+        $head = '/' . ($prefix !== '' ? $prefix . '/' : '');
+        $to = $head . $newCat . '/' . $post->slug . '/';
+        $links[$head . $oldCat . '/' . $post->slug . '/'] = $to;
+        if ($prefix !== '') $links['/' . $oldCat . '/' . $post->slug . '/'] = $to;
+    }
+    $ok = $redirects->addMany($links, function () use ($planned, $posts, $originals, $cms, $catMgr, $positions): bool {
+        $written = [];
+        foreach ($planned as $file => $meta) {
+            if (!$cms->updatePostMeta($file, $meta)) break;
+            $written[] = $file;
+        }
+        if (count($written) === count($planned) && $catMgr->setPositions($positions)) return true;
+        foreach ($written as $name) {
+            if (!DataFile::writeText($posts[$name]->filePath, $originals[$name])) error_log('deeno reorder: rollback failed');
+        }
+        return false;
+    });
+    if (!$ok) $failure();
+
+    if ($planned !== [] || $positions !== []) {
+        activityLog('category.reordered', '', ['posts' => count($planned)]);
+    }
+    echo json_encode(['ok' => true, 'positions' => $manualPosts, 'version' => $cms->structureVersion()]);
     exit;
 }

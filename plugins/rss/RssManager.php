@@ -50,14 +50,14 @@ class RssManager
         if ($category !== '') {
             // Post::DEFAULT_CATEGORY — виртуальная рубрика постов без рубрики:
             // в файлах у них category пустая, а в адресах — /posts/
-            $filter = $category === Post::DEFAULT_CATEGORY ? '' : $category;
-            $posts  = array_slice($this->cms->posts(0, ['category' => $filter]), 0, $limit);
+            $posts = $this->cms->posts($limit, ['category' => $category]);
 
             $meta  = (new CategoryManager())->get($category);
             $title = ($meta['title'] !== '' ? $meta['title'] : $category) . ' — ' . $title;
             $desc  = $meta['description'] !== '' ? $meta['description'] : $desc;
             $self  = $siteUrl . '/' . $category . '/rss.xml';
-            $home  = $siteUrl . '/' . $category . '/';
+            $prefix = ContentManager::normalizePrefix($this->config['category_prefix'] ?? '');
+            $home  = $siteUrl . '/' . ($prefix !== '' ? $prefix . '/' : '') . $category . '/';
         } else {
             $posts = $this->cms->posts($limit);
             $self  = $siteUrl . '/rss.xml';

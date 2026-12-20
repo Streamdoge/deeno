@@ -7,7 +7,9 @@ defined('FFC_ADMIN') or exit;
 usort($pages, fn(Post $a, Post $b) => $a->position <=> $b->position);
 ?>
 
-<?php if ($deleted): ?>
+<?php if (!empty($historyError)): ?>
+  <div class="alert alert--danger"><?= e(t('Материал удалён, но историю версий удалить не удалось.')) ?></div>
+<?php elseif ($deleted): ?>
   <div class="alert alert--success" data-toast><?= e(t('Страница удалена.')) ?></div>
 <?php elseif ($error): ?>
   <div class="alert alert--danger" data-toast><?= e(t('Не удалось удалить страницу.')) ?></div>
@@ -51,9 +53,9 @@ usort($pages, fn(Post $a, Post $b) => $a->position <=> $b->position);
           <td><?= $p->showInMenu ? icon('tick') : '—' ?></td>
           <td class="muted"><?= (int)$p->position ?></td>
           <td class="table__actions">
-            <a class="btn btn--small btn--secondary"
+            <a class="btn btn--small btn--secondary" aria-label="<?= e(t('Редактировать')) ?>"
                href="<?= e($adminBase) ?>pages/edit/?file=<?= e(urlencode(basename($p->filePath))) ?>"><?= icon('pen') ?></a>
-            <button class="btn btn--small btn--danger js-delete"
+            <button class="btn btn--small btn--danger js-delete" aria-label="<?= e(t('Удалить')) ?>"
                     data-file="<?= e(basename($p->filePath)) ?>"
                     data-title="<?= e($p->title ?: $p->slug) ?>"><?= icon('trash') ?></button>
           </td>
@@ -68,7 +70,7 @@ usort($pages, fn(Post $a, Post $b) => $a->position <=> $b->position);
 <div class="modal" id="delete-modal" hidden>
   <div class="modal__box">
     <h3 class="modal__title"><?= e(t('Удалить страницу?')) ?></h3>
-    <p class="modal__text">«<span id="delete-title"></span>» <?= e(t('будет удалена безвозвратно.')) ?></p>
+    <p class="modal__text">«<span id="delete-title"></span>» <?= e(t('будет удалена безвозвратно вместе с историей версий.')) ?></p>
     <form method="post" action="<?= e($adminBase) ?>pages/delete/">
       <?= $security->csrfField() ?>
       <input type="hidden" name="file" id="delete-file" value="">

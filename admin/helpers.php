@@ -59,6 +59,12 @@ function e(string $s): string
     return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 }
 
+/** URL статических файлов всегда указывает на физический каталог панели. */
+function adminAsset(string $file): string
+{
+    return AssetVersion::url('/admin/assets/' . $file, __DIR__ . '/assets/' . $file);
+}
+
 /**
  * Подписи статусов материала для интерфейса. В value, CSS-классах и файлах
  * статус остаётся английским — переводится только видимый текст.

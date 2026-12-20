@@ -16,15 +16,21 @@ $curBody = (string)($current['body'] ?? '');
 
 // Что именно отличается от текущего состояния — чтобы не гадать перед откатом
 $diffFields = [];
-foreach (['title' => t('Заголовок'), 'slug' => 'slug', 'status' => t('Статус'),
-          'category' => t('Категория'), 'excerpt' => t('Описание')] as $key => $label) {
-    $was = trim((string)($revMeta[$key] ?? ''));
-    $now = trim((string)($curMeta[$key] ?? ''));
+$labels = ['title' => t('Заголовок'), 'slug' => 'slug', 'status' => t('Статус'),
+    'category' => t('Категория'), 'excerpt' => t('Описание'), 'tags' => t('Теги'),
+    'date' => t('Дата'), 'related' => t('См. также'), 'template' => t('Шаблон')];
+$display = static function (mixed $value): string {
+    if (is_array($value) || is_bool($value)) return (string)json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    return (string)$value;
+};
+foreach (array_unique(array_merge(array_keys($revMeta), array_keys($curMeta))) as $key) {
+    $was = $revMeta[$key] ?? null;
+    $now = $curMeta[$key] ?? null;
     if ($was !== $now) {
-        $diffFields[] = ['label' => $label, 'was' => $was, 'now' => $now];
+        $diffFields[] = ['label' => $labels[$key] ?? (string)$key, 'was' => $display($was), 'now' => $display($now)];
     }
 }
-$bodyChanged = trim($revBody) !== trim($curBody);
+$bodyChanged = $revBody !== $curBody;
 ?>
 
 <div class="filters">
@@ -65,12 +71,13 @@ $bodyChanged = trim($revBody) !== trim($curBody);
       <form method="post" action="<?= e($adminBase . $kind . '/restore/') ?>">
         <?= $security->csrfField() ?>
         <input type="hidden" name="file" value="<?= e($file) ?>">
+        <input type="hidden" name="edit_version" value="<?= e($editVersion) ?>">
         <input type="hidden" name="rev" value="<?= e($revId) ?>">
         <button type="submit" class="btn btn--primary" style="width:100%"><?= e(t('Восстановить эту версию')) ?></button>
       </form>
       <?php // Откат обратим: текущее состояние тоже уходит в историю ?>
       <p class="muted" style="margin-bottom:0;font-size:13px">
-        <?= e(t('Текущее состояние сохранится в истории — откат можно отменить.')) ?>
+        <?= e(t(($revKeep ?? 0) > 0 ? 'Текущее состояние сохранится в истории — откат можно отменить.' : 'История выключена. При восстановлении текущее состояние не сохранится.')) ?>
       </p>
     </div>
 

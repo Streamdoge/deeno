@@ -43,7 +43,9 @@ class CacheManager
     {
         if (!$this->enabled) return null;
         $data = $this->read($this->pageFile($uri));
-        return ($data !== null && $data['sig'] === $signature) ? $data['data'] : null;
+        if ($data === null || $data['sig'] !== $signature || !is_array($data['data'])
+            || !is_int($data['data']['status'] ?? null) || !is_string($data['data']['html'] ?? null)) return null;
+        return $data['data'];
     }
 
     public function setPage(string $uri, string $signature, int $status, string $html): void
@@ -53,6 +55,18 @@ class CacheManager
             'sig'  => $signature,
             'data' => ['status' => $status, 'html' => $html],
         ]);
+    }
+
+    /** Удалить давно не пересобираемые HTML-копии, включая устаревшие адреса. */
+    public function pruneStalePages(): int
+    {
+        $removed = 0;
+        $before = time() - 7 * 86400;
+        foreach (glob($this->cacheDir . 'pages/*.php') ?: [] as $file) {
+            $mtime = @filemtime($file);
+            if ($mtime !== false && $mtime < $before && @unlink($file)) $removed++;
+        }
+        return $removed;
     }
 
     // ----------------------------------------------------------------
@@ -65,7 +79,15 @@ class CacheManager
     private function read(string $file): ?array
     {
         if (!is_file($file)) return null;
-        $data = @include $file;
+        ob_start();
+        try {
+            $data = @include $file;
+        } catch (Throwable $e) {
+            error_log('deeno cache: invalid cache file ' . basename($file));
+            return null;
+        } finally {
+            ob_end_clean();
+        }
         if (!is_array($data) || !array_key_exists('sig', $data) || !array_key_exists('data', $data)) {
             return null;
         }
@@ -78,15 +100,9 @@ class CacheManager
         if (!is_dir($dir)) {
             @mkdir($dir, 0755, true);
         }
-        // Атомарная запись: во временный файл + rename,
-        // чтобы параллельный запрос не прочитал недописанный кэш
-        $tmp  = $file . '.' . uniqid('', true) . '.tmp';
         $code = '<?php return ' . var_export($payload, true) . ';';
-        if (@file_put_contents($tmp, $code) !== false) {
-            @rename($tmp, $file);
-            if (function_exists('opcache_invalidate')) {
-                @opcache_invalidate($file, true);
-            }
+        if (DataFile::writeText($file, $code) && function_exists('opcache_invalidate')) {
+            @opcache_invalidate($file, true);
         }
     }
 }

@@ -43,6 +43,9 @@ defined('FFC_ADMIN') or exit;
             <span class="theme-card__version">v<?= e($t['version']) ?></span>
           <?php endif; ?>
         </div>
+        <?php if (!$t['valid']): ?>
+          <p class="muted"><?= e(t('Некорректный манифест расширения.')) ?></p>
+        <?php endif; ?>
         <?php if ($t['description'] !== ''): ?>
           <p class="theme-card__desc"><?= e($t['description']) ?></p>
         <?php endif; ?>
@@ -57,7 +60,7 @@ defined('FFC_ADMIN') or exit;
           <form method="post" action="<?= e($adminBase) ?>themes/activate/" class="theme-card__activate">
             <?= $security->csrfField() ?>
             <input type="hidden" name="name" value="<?= e($t['dir']) ?>">
-            <button type="submit" class="btn btn--small btn--secondary"><?= e(t('Активировать')) ?></button>
+            <button type="submit" class="btn btn--small btn--secondary"<?= $t['valid'] ? '' : ' disabled' ?>><?= e(t('Активировать')) ?></button>
           </form>
           <?php if (!$t['isDefault']): ?>
             <button type="button" class="btn btn--small btn--danger js-theme-delete" title="<?= e(t('Удалить')) ?>"

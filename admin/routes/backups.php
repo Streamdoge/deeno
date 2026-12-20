@@ -58,11 +58,11 @@ if ($action === 'backups') {
         if (empty($_POST['backup_auto']) || !isset(BackupManager::SCHEDULES[$schedule]) || $schedule === 'off') {
             $schedule = 'off';
         }
-        $merged = array_merge($config, [
+        $changes = [
             'backup_schedule' => $schedule,
             'backups_keep'    => max(0, min(100, (int)($_POST['backups_keep'] ?? BackupManager::DEFAULT_KEEP))),
-        ]);
-        if (!DataFile::writeMigrating(ROOT_DIR . '/config', $merged)) {
+        ];
+        if (!DataFile::update(ROOT_DIR . '/config', fn(array $current) => array_merge($current, $changes))) {
             adminRedirect($adminBase . 'backups/?backup_err=' . urlencode(t('Не удалось записать config.json (права на запись?).')));
         }
         activityLog('settings.saved', 'backups');
@@ -73,7 +73,9 @@ if ($action === 'backups') {
         if (!$security->verifyCsrf($_POST['csrf'] ?? null)) {
             csrfFail();
         }
-        $backups->delete((string)($_POST['file'] ?? ''));
+        if (!$backups->delete((string)($_POST['file'] ?? ''))) {
+            adminRedirect($adminBase . 'backups/?backup_err=' . urlencode(t('Не удалось удалить бэкап.')));
+        }
         activityLog('backup.deleted', (string)($_POST['file'] ?? ''));
         adminRedirect($adminBase . 'backups/?backup_deleted=1');
     }
@@ -85,7 +87,7 @@ if ($action === 'backups') {
         'backupsSafe'   => $backups->isOutsideWebRoot(),
         'backupOk'      => isset($_GET['backup_ok']),
         'backupDeleted' => isset($_GET['backup_deleted']),
-        'backupErr'     => (string)($_GET['backup_err'] ?? ''),
+        'backupErr'     => (string)($_GET['backup_err'] ?? $backups->lastError()),
         'backupSaved'   => isset($_GET['saved']),
         'backupSchedule' => $backups->schedule(),
         'backupKeep'    => $backups->keep(),

@@ -37,8 +37,10 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
   <div class="alert alert--danger"><?= e($editErr) ?></div>
 <?php endif; ?>
 
-<form method="post" action="<?= e($adminBase . $saveAction) ?>" id="editor-form" class="editor">
+<form method="post" action="<?= e($adminBase . $saveAction) ?>" id="editor-form" class="editor" data-user="<?= e((string)($user['username'] ?? '')) ?>" data-saved="<?= !empty($saved) ? '1' : '0' ?>">
   <?= $security->csrfField() ?>
+  <input type="hidden" name="draft_receipt" value="">
+  <input type="hidden" name="edit_version" value="<?= e((string)($editVersion ?? '')) ?>">
   <input type="hidden" name="file" value="<?= e($filename) ?>">
   <input type="hidden" name="type" value="<?= $isPage ? 'page' : 'post' ?>">
   <input type="hidden" name="author" value="<?= e($author) ?>">
@@ -76,7 +78,7 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
       <button type="button" data-md="code" title="<?= e(t('Код в строке')) ?>">&lt;/&gt;</button>
       <button type="button" data-md="codeblock" title="<?= e(t('Блок кода')) ?>">```</button>
       <span class="md-toolbar__sep"></span>
-      <button type="button" data-md="link" title="<?= e(t('Ссылка (Ctrl+K)')) ?>"><?= icon('link') ?></button>
+      <button type="button" data-md="link" title="<?= e(t('Ссылка (Ctrl/Cmd+Shift+K)')) ?>"><?= icon('link') ?></button>
       <button type="button" data-md="image" class="js-pick-media" data-target="" title="<?= e(t('Изображение из медиатеки')) ?>"><?= icon('image') ?></button>
       <button type="button" data-md="video" title="<?= e(t('Видео (YouTube/Vimeo)')) ?>"><?= icon('video') ?></button>
       <span class="md-toolbar__sep"></span>
@@ -115,9 +117,12 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
         <?php
         // Пост «уже публичный», если он не новый и его сохранённый статус — публичный
         // (или запланирован). Тогда любое сохранение — просто «Сохранить».
-        $wasLive = !$isNew && in_array($curStatus, ['published', 'sticky', 'unlisted', 'scheduled'], true);
-        $saveLabel = ($wasLive || $curStatus === 'draft') ? t('Сохранить')
-                   : ($curStatus === 'scheduled' ? t('Запланировать') : t('Опубликовать'));
+        $saveLabels = [
+            'published' => t('Опубликовать'), 'sticky' => t('Опубликовать и закрепить'),
+            'draft' => t('Сохранить черновик'), 'scheduled' => t('Запланировать'),
+            'unlisted' => t('Сохранить вне списков'), 'archived' => t('Убрать в архив'),
+        ];
+        $saveLabel = $saveLabels[$curStatus] ?? t('Сохранить');
         ?>
         <?php // Слева — живой предпросмотр (POST текущего содержимого в новую вкладку),
               // справа — основная кнопка сохранения. formnovalidate: превью не требует заголовок. ?>
@@ -125,10 +130,7 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
                 formaction="<?= e($siteUrl) ?>/preview" formmethod="post"
                 formtarget="_blank" formnovalidate><?= e(t('Предпросмотр')) ?></button>
         <button type="submit" class="btn btn--primary" id="save-btn"
-                data-was-live="<?= $wasLive ? '1' : '0' ?>"
-                data-label-save="<?= e(t('Сохранить')) ?>"
-                data-label-publish="<?= e(t('Опубликовать')) ?>"
-                data-label-schedule="<?= e(t('Запланировать')) ?>"><?= e($saveLabel) ?></button>
+                data-labels="<?= e(json_encode($saveLabels, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) ?>"><?= e($saveLabel) ?></button>
       </div>
     </div>
 
@@ -137,7 +139,7 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
         <button type="button" class="tabs__btn active" data-tab="params"><?= e(t('Параметры')) ?></button>
         <button type="button" class="tabs__btn" data-tab="seo">SEO</button>
         <button type="button" class="tabs__btn" data-tab="custom"><?= e(t('Поля')) ?></button>
-        <?php if (!$isNew && ($revKeep ?? 0) > 0): ?>
+        <?php if (!$isNew): ?>
           <button type="button" class="tabs__btn" data-tab="history"><?= e(t('История')) ?></button>
         <?php endif; ?>
       </div>
@@ -185,7 +187,7 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
         <label class="field">
           <span class="field__label"><?= e(t('Категория')) ?></span>
           <select name="category">
-            <?php foreach ($categoryOptions as $slug => $cat): ?>
+            <?php foreach ($categoryOptions as $slug => $cat): $slug = (string)$slug; ?>
               <option value="<?= e((string)$slug) ?>" <?= ($curCategory === (string)$slug || ($curCategory === '' && $slug === Post::DEFAULT_CATEGORY)) ? 'selected' : '' ?>><?= e((string)($cat['title'] ?? $slug)) ?></option>
             <?php endforeach; ?>
           </select>
@@ -233,7 +235,16 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
           <div class="adv__body">
             <label class="field">
               <span class="field__label"><?= e(t('Шаблон темы')) ?></span>
-              <input type="text" name="template" value="<?= $m('template') ?>" placeholder="<?= $isPage ? 'page' : 'post' ?>">
+              <?php $template = (string)($meta['template'] ?? ''); ?>
+              <select name="template">
+                <option value=""><?= e(t('По умолчанию')) ?></option>
+                <?php foreach ($templates as $option): ?>
+                  <option value="<?= e($option) ?>"<?= $template === $option ? ' selected' : '' ?>><?= e($option) ?></option>
+                <?php endforeach; ?>
+              </select>
+              <?php if ($template !== '' && !in_array($template, $templates, true)): ?>
+                <span class="field__hint"><?= e(t('Выбранный шаблон темы недоступен.')) ?></span>
+              <?php endif; ?>
             </label>
             <?php if (!$isPage): ?>
             <label class="field">
@@ -294,9 +305,11 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
         <button type="button" class="btn btn--small btn--secondary" id="cf-add"><?= e(t('+ Добавить поле')) ?></button>
       </div>
 
-      <?php if (!$isNew && ($revKeep ?? 0) > 0): ?>
+      <?php if (!$isNew): ?>
       <div class="tab-pane" id="tab-history" hidden>
-        <?php if (($revList ?? []) === []): ?>
+        <?php if (($revKeep ?? 0) === 0): ?>
+          <p class="muted"><?= e(t('История версий выключена в настройках.')) ?></p>
+        <?php elseif (($revList ?? []) === []): ?>
           <p class="muted" style="margin-top:0">
             <?= e(t('Пока нет сохранённых версий: первая появится после следующего сохранения.')) ?>
           </p>
@@ -315,7 +328,9 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
             <?php endforeach; ?>
           </ul>
         <?php endif; ?>
+        <?php if (($revKeep ?? 0) > 0): ?>
         <p class="muted"><?= e(sprintf(t('Хранятся последние %d версий.'), (int)$revKeep)) ?></p>
+        <?php endif; ?>
       </div>
       <?php endif; ?>
     </div>

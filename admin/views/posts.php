@@ -10,7 +10,9 @@ defined('FFC_ADMIN') or exit;
 $statuses = statusLabels();
 ?>
 
-<?php if ($deleted): ?>
+<?php if (!empty($historyError)): ?>
+  <div class="alert alert--danger"><?= e(t('Материал удалён, но историю версий удалить не удалось.')) ?></div>
+<?php elseif ($deleted): ?>
   <div class="alert alert--success" data-toast><?= e(t('Пост удалён.')) ?></div>
 <?php elseif (!empty($archived)): ?>
   <div class="alert alert--success" data-toast><?= e(t('Пост убран в архив.')) ?></div>
@@ -66,7 +68,7 @@ $statuses = statusLabels();
           <td><span class="badge badge--<?= e($p->status) ?>"><?= e(statusLabel($p->status)) ?></span></td>
           <td class="muted"><?= e($p->date()) ?></td>
           <td class="table__actions">
-            <a class="btn btn--small btn--secondary"
+            <a class="btn btn--small btn--secondary" aria-label="<?= e(t('Редактировать')) ?>"
                href="<?= e($adminBase) ?>posts/edit/?file=<?= e(urlencode(basename($p->filePath))) ?>"><?= icon('pen') ?></a>
             <?php // Архив — не удаление: материал остаётся, но исчезает с сайта ?>
             <?php $inArchive = $p->status === 'archived'; ?>
@@ -76,7 +78,7 @@ $statuses = statusLabels();
               <button class="btn btn--small btn--secondary"
                       title="<?= e($inArchive ? t('Вернуть из архива в черновики') : t('Убрать в архив')) ?>"><?= icon($inArchive ? 'download' : 'archive') ?></button>
             </form>
-            <button class="btn btn--small btn--danger js-delete"
+            <button class="btn btn--small btn--danger js-delete" aria-label="<?= e(t('Удалить')) ?>"
                     data-file="<?= e(basename($p->filePath)) ?>"
                     data-title="<?= e($p->title ?: $p->slug) ?>"><?= icon('trash') ?></button>
           </td>
@@ -109,7 +111,7 @@ $statuses = statusLabels();
 <div class="modal" id="delete-modal" hidden>
   <div class="modal__box">
     <h3 class="modal__title"><?= e(t('Удалить пост?')) ?></h3>
-    <p class="modal__text">«<span id="delete-title"></span>» <?= e(t('будет удалён безвозвратно.')) ?></p>
+    <p class="modal__text">«<span id="delete-title"></span>» <?= e(t('будет удалён безвозвратно вместе с историей версий.')) ?></p>
     <form method="post" action="<?= e($adminBase) ?>posts/delete/">
       <?= $security->csrfField() ?>
       <input type="hidden" name="file" id="delete-file" value="">

@@ -21,7 +21,7 @@ $card = function (Post $p) use ($e, $site, $tr, $readTime, $categoryManager): vo
       <?php endif; ?>
       <div class="card__body">
         <p class="card__meta">
-          <a class="card__cat" href="<?= $e($site->url . '/' . $slug . '/') ?>"><?= $e($categoryManager->get($slug)['title']) ?></a>
+          <a class="card__cat" href="<?= $e($site->categoryUrl($slug)) ?>"><?= $e($categoryManager->get($slug)['title']) ?></a>
           <span><?= $e($p->date()) ?></span>
           <span class="card__read"><?= $readTime($p) ?>&nbsp;<?= $e($tr('мин')) ?></span>
         </p>
@@ -35,7 +35,7 @@ $card = function (Post $p) use ($e, $site, $tr, $readTime, $categoryManager): vo
 
 <?php if ($isHome): ?>
   <?php
-    $all = $cms->posts();
+    $all = $posts;
     $featured = null;
     foreach ($all as $p) { if ($p->isSticky()) { $featured = $p; break; } }
     if ($featured === null && !empty($all)) { $featured = $all[0]; }
@@ -48,7 +48,7 @@ $card = function (Post $p) use ($e, $site, $tr, $readTime, $categoryManager): vo
         $byCat[$slug][] = $p;
     }
     // Порядок секций — как в categories() (по числу постов, активные первыми).
-    $order = array_keys($cms->categories());
+    $order = array_map('strval', array_keys($cms->categories()));
   ?>
 
   <?php if ($featured === null): ?>
@@ -73,11 +73,11 @@ $card = function (Post $p) use ($e, $site, $tr, $readTime, $categoryManager): vo
     </a>
 
     <?php foreach ($order as $slug): ?>
-      <?php if (empty($byCat[$slug])) { continue; } $items = array_slice($byCat[$slug], 0, 3); ?>
+      <?php if (empty($byCat[$slug])) { continue; } $items = $byCat[$slug]; ?>
       <section class="section">
         <header class="section__head">
           <h2 class="section__title"><?= $e($tr('Свежее в')) ?> <span><?= $e($categoryManager->get($slug)['title']) ?></span></h2>
-          <a class="section__all" href="<?= $e($site->url . '/' . $slug . '/') ?>"><?= $e($tr('Все')) ?> →</a>
+          <a class="section__all" href="<?= $e($site->categoryUrl($slug)) ?>"><?= $e($tr('Все')) ?> →</a>
         </header>
         <div class="grid">
           <?php foreach ($items as $p) { $card($p); } ?>
@@ -93,7 +93,7 @@ $card = function (Post $p) use ($e, $site, $tr, $readTime, $categoryManager): vo
     <header class="list-head">
       <p class="list-head__eyebrow"><?= $e($tr('Поиск')) ?></p>
       <h1>«<?= $e($searchQuery) ?>»</h1>
-      <p class="list-head__meta"><?= $e($tr('Найдено:')) ?> <?= count($posts) ?></p>
+      <p class="list-head__meta"><?= $e($tr('Найдено:')) ?> <?= $total ?? count($posts) ?></p>
     </header>
   <?php elseif (isset($tag)): ?>
     <header class="list-head">
@@ -127,18 +127,13 @@ $card = function (Post $p) use ($e, $site, $tr, $readTime, $categoryManager): vo
       <?php foreach ($posts as $p) { $card($p); } ?>
     </div>
 
+  <?php endif; ?>
+<?php endif; ?>
+
     <?php if (isset($total, $perPage) && $total > $perPage): ?>
       <?php
         $totalPages = (int)ceil($total / $perPage);
-        $base = $site->url . '/';
-        if (isset($author)) {
-            $base .= 'author/' . rawurlencode($author['username']) . '/';
-        } elseif (isset($archive)) {
-            $base .= $archive['year'] . '/' . ($archive['month'] !== null ? sprintf('%02d', $archive['month']) . '/' : '');
-        } elseif (isset($category) && $category !== '') {
-            $base = $site->categoryUrl($category);
-        }
-        $pageUrl = fn(int $n): string => $n <= 1 ? $base : $base . 'page/' . $n . '/';
+        $pageUrl = $paginationUrl;
       ?>
       <nav class="pagination" aria-label="Pages">
         <?php if ($currentPage > 1): ?>
@@ -156,6 +151,3 @@ $card = function (Post $p) use ($e, $site, $tr, $readTime, $categoryManager): vo
         <?php endif; ?>
       </nav>
     <?php endif; ?>
-  <?php endif; ?>
-
-<?php endif; ?>

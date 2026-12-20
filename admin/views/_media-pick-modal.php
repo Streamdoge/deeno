@@ -1,10 +1,4 @@
 <?php declare(strict_types=1); defined('FFC_ADMIN') or exit; ?>
-<?php /* Модалка выбора изображения из медиатеки. Требует $mediaList; поле-приёмник —
-        через кнопку .js-pick-media с data-target="<id инпута>" (см. admin.js).
-        Возможности повторяют страницу «Медиа» (имя, вес, дата, сетка/список,
-        копирование URL, загрузка перетаскиванием) — КРОМЕ удаления:
-        снести файл из-под открытого редактора слишком легко по ошибке, а
-        ссылки на него в постах после этого перестают работать. */ ?>
 <div class="modal" id="media-pick-modal" hidden>
   <div class="modal__box modal__box--wide media-lib">
     <div class="media-lib__head">
@@ -16,27 +10,16 @@
       <button type="button" class="media-lib__close js-modal-close" title="<?= e(t('Закрыть')) ?>" aria-label="<?= e(t('Закрыть')) ?>"><?= icon('x') ?></button>
     </div>
     <div class="media-lib__body" id="media-pick-dropzone">
-      <p class="muted media-lib__empty" id="media-pick-empty" <?= empty($mediaList) ? '' : 'hidden' ?>><?= e(t('Медиатека пуста.')) ?></p>
-      <div class="media-pick-grid" id="media-pick-grid">
-        <?php foreach (($mediaList ?? []) as $mi): if (empty($mi['isImage'])) continue; ?>
-          <div class="media-pick-item">
-            <button type="button" class="media-pick-item__btn" data-url="<?= e($mi['url']) ?>" data-name="<?= e($mi['name']) ?>" title="<?= e($mi['name']) ?>">
-              <span class="media-pick-item__preview"><img src="<?= e($mi['thumb']) ?>" alt="<?= e($mi['name']) ?>" loading="lazy"></span>
-              <span class="media-pick-item__meta">
-                <span class="media-pick-item__name"><?= e($mi['name']) ?></span>
-                <span class="media-pick-item__size muted"><?= e(number_format((float)($mi['size'] ?? 0) / 1024, 0, '.', ' ')) ?> <?= e(t('КБ')) ?><?php if (!empty($mi['mtime'])): ?> · <?= e(date('d.m.Y', (int)$mi['mtime'])) ?><?php endif; ?></span>
-              </span>
-            </button>
-            <button type="button" class="btn btn--small btn--secondary media-pick-item__copy js-copy-url"
-                    data-url="<?= e($mi['url']) ?>" title="<?= e(t('Копировать URL')) ?>"><?= icon('link') ?></button>
-          </div>
-        <?php endforeach; ?>
-      </div>
+      <input type="search" id="media-pick-search" placeholder="<?= e(t('Поиск')) ?>" aria-label="<?= e(t('Поиск')) ?>">
+      <p class="muted media-lib__empty" id="media-pick-empty" hidden><?= e(t('Ничего не найдено.')) ?></p>
+      <div class="media-pick-grid" id="media-pick-grid"></div>
+      <template id="media-pick-copy-icon"><?= icon('link') ?></template>
+      <?php include __DIR__ . '/_lookup-pages.php'; ?>
     </div>
     <div class="media-lib__foot">
       <label class="btn btn--primary">
         <?= e(t('Загрузить файл')) ?>
-        <input type="file" id="media-pick-input" accept=".jpg,.jpeg,.png,.gif,.webp,.svg,.ico" hidden>
+        <input type="file" id="media-pick-input" aria-label="<?= e(t('Загрузить файл')) ?>" accept=".jpg,.jpeg,.png,.gif,.webp,.svg,.ico" hidden>
       </label>
       <span class="muted"><?= e(t('или перетащите файл в окно')) ?></span>
       <span class="muted" id="media-pick-status"></span>

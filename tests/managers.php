@@ -77,6 +77,17 @@ sort($vis);
 eq(['a', 'b', 'd', 'e'], $vis, 'posts() по умолчанию: published+sticky+дозревший scheduled (без draft/будущего)');
 eq('d', $cms->posts()[0]->slug, 'сортировка: sticky первым');
 eq(6, count($cms->posts(0, ['status' => 'all'])), 'status=all → все 6');
+$summaryCms = new ContentManager($cfg);
+$summary = $summaryCms->postStatusCounts();
+ksort($summary);
+eq(['draft' => 1, 'published' => 3, 'scheduled' => 1, 'sticky' => 1], $summary,
+    'P3: сводка из индекса учитывает наступившую публикацию');
+$ownSummary = $summaryCms->postStatusCounts('admin');
+ksort($ownSummary);
+eq(['draft' => 1, 'published' => 1, 'sticky' => 1], $ownSummary,
+    'P3: сводка автора считает только его записи');
+eq([], $summaryCms->postStatusCounts('unknown-author'), 'P3: пустая сводка автора без записей');
+
 eq(['a', 'b'], (function () use ($cms) { $s = array_map(fn($p) => $p->slug, $cms->posts(0, ['category' => 'novosti'])); sort($s); return $s; })(), 'фильтр по категории (только видимые)');
 eq(['a', 'd'], (function () use ($cms) { $s = array_map(fn($p) => $p->slug, $cms->posts(0, ['tag' => 'php'])); sort($s); return $s; })(), 'фильтр по тегу');
 eq(['a', 'c', 'd'], (function () use ($cms) { $s = array_map(fn($p) => $p->slug, $cms->posts(0, ['status' => 'all', 'author' => 'admin'])); sort($s); return $s; })(), 'фильтр по автору (среди всех)');
@@ -192,6 +203,41 @@ for ($i = 0; $i < 20; $i++) {
 }
 eq($was + 20, (new StatsManager())->topPages(1, 100)['/parallel/'] ?? 0, '20 отдельных просмотров учтены все до одного');
 
+// P2: итог не должен зависеть от ограничения списка адресов.
+DataFile::write($aggFile, ['days' => [], 'uniq' => []]);
+$many = new StatsManager();
+for ($i = 0; $i < 500; $i++) $many->track('/p2-path-' . $i . '/');
+for ($i = 0; $i < 100; $i++) $many->track('/p2-hot/');
+eq(600, $many->totalViews(1), 'точный итог при 501 адресе');
+for ($i = 0; $i < 8; $i++) $many->track('/p2-pending/');
+chmod($aggFile, 0444);
+clearstatcache();
+(new StatsManager())->totalViews(1);
+chmod($aggFile, 0644);
+clearstatcache();
+eq(608, (new StatsManager())->totalViews(1), 'восемь просмотров восстановлены после отказа записи');
+eq(608, (new StatsManager())->totalViews(1), 'повторная свёртка не удваивает просмотры');
+
+// Повтор после сбоя между публикацией агрегата и удалением файла.
+[$committed] = DataFile::readWithLegacy(ROOT_DIR . '/cache/stats');
+$committedFile = ROOT_DIR . '/cache/' . $committed['last_batch'];
+file_put_contents($committedFile, date('Y-m-d') . "\t/p2-pending/\t\n");
+file_put_contents($logFile . '.0000000000000000.merging', date('Y-m-d') . "\t/p2-new/\t\n");
+eq(609, (new StatsManager())->totalViews(1), 'после перезапуска уже записанная порция пропущена даже при наличии новой');
+ok(!is_file($committedFile), 'обработанная порция удалена');
+$today = date('Y-m-d');
+$yesterday = date('Y-m-d', strtotime('-1 day'));
+$old = date('Y-m-d', strtotime('-31 days'));
+$rows = '';
+for ($i = 0; $i < 5001; $i++) $rows .= "$today\t/p2-unique/\t" . sprintf('%012x', $i) . "\n";
+$rows .= "$yesterday\t/p2-unique/\t000000000000\n$old\t/old/\t000000000000\n";
+file_put_contents($logFile, $rows);
+$stats = new StatsManager();
+eq(5000, $stats->uniqueVisitors(1), 'суточная детализация ограничена 5000 хэшами');
+eq(5001, $stats->uniqueVisitors(2), 'уникальные складываются по дням');
+eq(5610, $stats->totalViews(1), 'лимит уникальных не меняет точный итог');
+eq(5611, $stats->totalViews(31), 'предыдущий день учтён, вышедший за 31 день исключён');
+
 // ────────────────────────────────────────────────────────────
 section('MediaManager — валидация загрузки');
 
@@ -306,6 +352,12 @@ ok(in_array('/media/2020/01/old.jpg', $urls, true), 'виден файл в ст
 ok(in_array('/media/arhiv/staryy-sayt/kartinki/deep.png', $urls, true), 'виден файл на четвёртом уровне вложенности');
 eq([], array_values(preg_grep('~/media/thumbnails/~', $urls)), 'миниатюры в список медиатеки НЕ попадают');
 
+file_put_contents(ROOT_DIR . '/media/demo/probe.php.jpg', 'fixture');
+file_put_contents(ROOT_DIR . '/media/demo/.hidden.jpg', 'fixture');
+$urls = array_column($mm->all(), 'url');
+ok(!in_array('/media/demo/probe.php.jpg', $urls, true), 'исполняемый путь с двойным расширением исключён из медиатеки');
+ok(!in_array('/media/demo/.hidden.jpg', $urls, true), 'скрытый файл исключён из медиатеки');
+
 // Раз файл виден — он должен и удаляться, иначе список врёт пользователю
 ok($mm->delete('/media/demo/cover.jpg'), 'файл из подпапки удаляется');
 ok(!$mm->delete('/media/thumbnails/demo_cover.jpg'), 'миниатюру напрямую удалить нельзя');
@@ -412,6 +464,10 @@ for ($i = 0; $i < 25; $i++) {
 eq(25, $dfRes['n'] ?? -1, 'update(): 25 последовательных изменений не теряются');
 ok(DataFile::update($dfBase, fn(array $d) => 'не массив') === false, 'update(): мутатор вернул не массив → записи нет');
 eq(25, DataFile::readWithLegacy($dfBase)[0]['n'] ?? -1, 'после отказа мутатора данные не изменились');
+$brokenPath = $dfBase . '-broken';
+file_put_contents($brokenPath . '.php', '{');
+ok(!DataFile::update($brokenPath, fn(array $d) => ['new' => true]), 'повреждённые данные нельзя перезаписать через update');
+eq('{', file_get_contents($brokenPath . '.php'), 'повреждённый оригинал сохранён');
 
 // Security использует update() — счётчик попыток должен расти монотонно
 $secCfg = new Security([]);
@@ -543,6 +599,37 @@ eq(['v' => 42], $cache->get('k1', 'sig-a'), 'get() с верной подпис�
 eq(null, $cache->get('k1', 'sig-b'), 'get() с чужой подписью → null (инвалидация)');
 ok(!(new CacheManager(['cache_enabled' => false]))->isEnabled(), 'isEnabled() false при выключенном кэше');
 
+$cachePost = ROOT_DIR . '/content/posts/p1-cache.md';
+writePost('p1-cache', ['title' => 'Cache A', 'status' => 'published'], 'Body A');
+$oldTime = filemtime($cachePost);
+$oldSignature = (new ContentManager($cfg, $cache))->contentSignature();
+(new ContentManager($cfg, $cache))->posts();
+file_put_contents($cachePost, str_replace(['Cache A', 'Body A'], ['Cache B', 'Body B'], file_get_contents($cachePost)));
+touch($cachePost, $oldTime);
+clearstatcache();
+$newCms = new ContentManager($cfg, $cache);
+ok($oldSignature !== $newCms->contentSignature(), 'правка того же размера и mtime меняет подпись');
+eq('Cache B', $newCms->postBySlug(Post::DEFAULT_CATEGORY, 'p1-cache')?->title, 'индекс обновляется после внешней правки');
+unlink($cachePost);
+$beforeCategory = (new ContentManager($cfg, $cache))->contentSignature();
+(new CategoryManager())->save('p1-cache-category', 'Cache category', '');
+ok($beforeCategory !== (new ContentManager($cfg, $cache))->contentSignature(), 'изменение названия рубрики меняет подпись');
+(new CategoryManager())->delete('p1-cache-category');
+$cache->setPage('/old/', 'test', 200, 'old page');
+$cache->setPage('/fresh/', 'test', 200, 'fresh page');
+touch(ROOT_DIR . '/cache/pages/' . md5('/old/') . '.php', time() - 8 * 86400);
+clearstatcache();
+eq(1, $cache->pruneStalePages(), 'старые HTML-копии удаляются');
+eq(null, $cache->getPage('/old/', 'test'), 'устаревшая запись исчезла');
+eq('fresh page', $cache->getPage('/fresh/', 'test')['html'] ?? null, 'актуальная запись осталась');
+file_put_contents(ROOT_DIR . '/cache/k1.php', '<?php return [');
+try {
+    eq(null, $cache->get('k1', 'sig-a'), 'повреждённый кеш считается промахом');
+} catch (Throwable $e) {
+    ok(false, 'повреждённый кеш приводит к исключению');
+}
+
+
 // ────────────────────────────────────────────────────────────
 section('Migrator — обновление данных между версиями');
 
@@ -600,8 +687,7 @@ putenv('HOME=/nonexistent-deeno-test');
 $extBackups = sys_get_temp_dir() . '/deeno_bk_' . bin2hex(random_bytes(4));
 register_shutdown_function(function () use ($extBackups, $homeBefore) {
     if (is_dir($extBackups)) {
-        foreach (glob($extBackups . '/*') ?: [] as $f) @unlink($f);
-        @rmdir($extBackups);
+        rrmdir($extBackups);
     }
     if ($homeBefore !== false) putenv('HOME=' . $homeBefore);
 });
@@ -876,6 +962,9 @@ ok(!$miss, 'dispatch(): чужой путь не перехватывается 
 section('CategoryManager — порядок, даты, сортировка');
 
 $cm = new CategoryManager();
+$cm->save('2026', '2026', '');
+eq(['2026'], $cm->ordered(array_keys(['2026' => true]), 'alpha'), 'числовой ключ категории становится строкой');
+$cm->delete('2026');
 $cm->save('guide', 'Руководство', '', 2, '/media/i.svg');
 usleep(1000);
 $cm->save('intro', 'Введение', '', 1);
@@ -951,7 +1040,7 @@ eq(3, count($kept), 'prune(): хранятся только последние k
 ok(count(glob($revDir . 'rev-test/*.md') ?: []) === 3, 'prune(): лишние файлы удалены с диска');
 
 $titles = array_map(fn($r) => (string)($rm->parsed('post', 'rev-test.md', $r['id'])['meta']['title'] ?? ''), $kept);
-eq('Версия 4', $titles[0], 'all(): свежая версия первая');
+eq('Версия 5', $titles[0], 'all(): свежая версия первая');
 ok(!in_array('Версия 1', $titles, true), 'вытесненная версия из истории убрана');
 
 $meta = $kept[0];
@@ -1128,18 +1217,28 @@ if ($hookRevs !== []) {
 // ────────────────────────────────────────────────────────────
 section('Планировщик бэкапов');
 
-$bkDir = $TMP . '/backups/';
+$bkDir = $extBackups . '/scheduled/';
 @mkdir($bkDir, 0700, true);
 $cleanBackups = function () use ($bkDir): void {
     foreach (glob($bkDir . '*.zip') ?: [] as $f) { @unlink($f); }
 };
 $fakeBackup = function (string $name, int $age) use ($bkDir): void {
-    file_put_contents($bkDir . $name, 'zip');
+    if (class_exists('ZipArchive')) {
+        $zip = new ZipArchive();
+        $zip->open($bkDir . $name, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip->addFromString('config.php', 'test');
+        $zip->addFromString('deeno-backup-manifest.json', json_encode(['version' => 2,
+            'files' => ['config.php' => hash('sha256', 'test')]]));
+        $zip->close();
+    } else {
+        file_put_contents($bkDir . $name, 'zip');
+    }
     @touch($bkDir . $name, time() - $age);
 };
-// Каталог внутри сайта — фоллбэк BackupManager, когда выше писать некуда
+// Новые полные архивы создаются только вне веб-корня.
 $bkCfg = ['backups_dir' => $bkDir];
 
+foreach (glob($TMP . '/backups/*.zip') ?: [] as $oldArchive) @unlink($oldArchive);
 $cleanBackups();
 $off = new BackupManager($bkCfg + ['backup_schedule' => 'off']);
 eq('off', $off->schedule(), 'расписание по умолчанию выключено');
@@ -1151,15 +1250,18 @@ eq('off', $bad->schedule(), 'незнакомое расписание чита�
 
 $daily = new BackupManager($bkCfg + ['backup_schedule' => 'daily']);
 eq(true, $daily->scheduleDue(), 'ни одного архива — пора делать первый');
+file_put_contents($bkDir . 'backup-2026-09-01-120001-aaaaaaaaaaaa.zip', '');
+eq(true, $daily->scheduleDue(), 'пустой архив не блокирует следующий запуск');
+unlink($bkDir . 'backup-2026-09-01-120001-aaaaaaaaaaaa.zip');
 
 $fakeBackup('backup-2026-09-01-120000-aaaaaaaaaaaa.zip', 3600);
-eq(false, $daily->scheduleDue(), 'свежий архив есть — ждём сутки');
+eq(!class_exists('ZipArchive'), $daily->scheduleDue(), 'свежий архив есть — ждём сутки, если его можно проверить');
 $cleanBackups();
 $fakeBackup('backup-2026-08-30-120000-bbbbbbbbbbbb.zip', 90000);
 eq(true, $daily->scheduleDue(), 'архив старше суток — снова пора');
 
 $weekly = new BackupManager($bkCfg + ['backup_schedule' => 'weekly']);
-eq(false, $weekly->scheduleDue(), 'для недельного расписания сутки — не срок');
+eq(!class_exists('ZipArchive'), $weekly->scheduleDue(), 'для недельного расписания сутки — не срок');
 
 // Ротация: лишние удаляются, начиная с самых старых
 $cleanBackups();
@@ -1181,7 +1283,7 @@ eq(2, count($noPrune->all()), 'архивы на месте');
 $cleanBackups();
 $fakeBackup('backup-2026-09-02-120000-cccccccccccc.zip', 60);
 $res = (new BackupManager($bkCfg + ['backup_schedule' => 'daily']))->runScheduled();
-ok(isset($res['skipped']), 'не пора — runScheduled() молчит');
+ok(class_exists('ZipArchive') ? isset($res['skipped']) : isset($res['error']), 'не пора — runScheduled() молчит, если ZIP можно проверить');
 eq(1, count((new BackupManager($bkCfg))->all()), 'лишнего архива не появилось');
 
 // runScheduled: пора → архив создан и ротация применена
@@ -1479,6 +1581,13 @@ $log->clear();
 eq(0, $log->page(0, 50)['total'], 'очистка убирает и журнал, и архив ротации');
 ok(!is_file($logFile . '.1'), 'архив ротации удалён');
 
+$log->record('auth.login');
+$log->page();
+file_put_contents($logFile, json_encode(['ts' => time(), 'event' => 'auth.login', 'user' => 'other']) . "\n", FILE_APPEND);
+eq(['admin'], $log->actors(), 'выдача и список акторов используют один снимок журнала');
+eq(['admin', 'other'], (new ActivityLog())->actors(), 'следующий запрос читает свежий журнал');
+$log->clear();
+
 // Подписи: у каждой группы есть события, у каждого события — подпись
 $groups = ActivityLog::groups();
 $labels = ActivityLog::eventLabels();
@@ -1487,6 +1596,207 @@ foreach (array_keys($labels) as $event) {
     if (!isset($groups[explode('.', $event)[0]])) $orphan[] = $event;
 }
 eq([], $orphan, 'у каждого события есть группа в фильтре');
+
+
+// ────────────────────────────────────────────────────────────
+section('P0 — конфликты адресов, версии, ссылки, архив');
+
+$p0User = ['username' => 'admin', 'role' => 'admin'];
+$p0Controller = new PostController(new ContentManager($cfg), new Security($cfg), $cfg);
+$p0a = $p0Controller->save(['type' => 'page', 'title' => 'P0 A', 'slug' => 'p0-first', 'status' => 'published', 'content' => 'A'], $p0User);
+$p0b = $p0Controller->save(['type' => 'page', 'title' => 'P0 B', 'slug' => 'p0-last', 'status' => 'published', 'content' => 'B'], $p0User);
+$aPath = ROOT_DIR . '/content/pages/' . $p0a['filename'];
+$bPath = ROOT_DIR . '/content/pages/' . $p0b['filename'];
+$beforeA = file_get_contents($aPath);
+$beforeB = file_get_contents($bPath);
+$collision = $p0Controller->save(['type' => 'page', 'file' => $p0a['filename'], 'title' => 'Collision', 'slug' => 'p0-last', 'content' => 'X'], $p0User);
+ok(isset($collision['error']), 'смена адреса на занятый отклонена');
+eq($beforeA, file_get_contents($aPath), 'исходная страница не изменена');
+eq($beforeB, file_get_contents($bPath), 'страница назначения не изменена');
+ok(isset($p0Controller->save(['type' => 'page', 'title' => 'Search', 'slug' => 'search'], $p0User)['error']), 'служебный адрес страницы занят');
+
+$draft = ['title' => 'P0 Post', 'slug' => 'p0-post', 'category' => 'p0-category', 'content' => 'First', 'status' => 'published'];
+$postResult = $p0Controller->save($draft, $p0User);
+$postFile = $postResult['filename'];
+$version = $p0Controller->editorData($postFile, $p0User)['editVersion'];
+ok(isset($p0Controller->save($draft, $p0User)['error']), 'дублирующая публикация отклонена даже с другим именем файла');
+$draft['file'] = $postFile;
+$draft['edit_version'] = $version;
+$draft['content'] = 'Second';
+ok(isset($p0Controller->save($draft, $p0User)['filename']), 'первая правка версии сохранена');
+$draft['content'] = 'Old edit';
+ok(isset($p0Controller->save($draft, $p0User)['error']), 'устаревшая правка отклонена');
+ok(str_contains(file_get_contents(ROOT_DIR . '/content/posts/' . $postFile), 'Second'), 'свежая правка сохранилась');
+(new ContentManager($cfg))->deletePostFile($postFile);
+ok(isset($p0Controller->save($draft, $p0User)['error']), 'устаревшая форма не воссоздаёт удалённый материал');
+
+$revOne = new RevisionManager(['revisions_keep' => 1]);
+for ($i = 1; $i <= 5; $i++) {
+    writePost('p0-revision', ['title' => 'Version ' . $i, 'status' => 'draft']);
+    $revOne->snapshot('post', 'p0-revision.md', 'admin');
+}
+$lastRevision = $revOne->all('post', 'p0-revision.md')[0]['id'];
+eq('Version 5', $revOne->parsed('post', 'p0-revision.md', $lastRevision)['meta']['title'], 'лимит 1 сохраняет свежую ревизию');
+
+$p0Log = new ActivityLog([], ['username' => '2026', 'role' => 'admin']);
+$p0Log->record('post.saved', 'test');
+ok(in_array('2026', $p0Log->actors(), true), 'числовой логин в журнале остаётся строкой');
+
+foreach (['a' => 'Intro A', 'b' => 'Intro B'] as $category => $title) {
+    file_put_contents(ROOT_DIR . '/content/posts/p0-intro-' . $category . '.md',
+        FrontmatterSerializer::serialize(['slug' => 'intro', 'title' => $title, 'category' => $category, 'status' => 'published'], 'Text'));
+}
+writePost('p0-linked', ['title' => 'Links', 'status' => 'published', 'related' => ['p0-intro-b.md', 'p0-intro-a.md']]);
+$linkedCms = new ContentManager($cfg);
+$linked = $linkedCms->postByFilename('p0-linked.md');
+eq(['Intro B', 'Intro A'], array_map(fn(Post $p) => $p->title, $linkedCms->related($linked)),
+    'одноимённые посты из разных рубрик выбираются независимо');
+
+if (class_exists('ZipArchive')) {
+    foreach (['admin', 'themes/default', 'system/sessions', 'plugins/p0-fixture'] as $dir) if (!is_dir(ROOT_DIR . '/' . $dir)) mkdir(ROOT_DIR . '/' . $dir, 0755, true);
+    foreach (['index.php', 'admin/index.php', 'system/Router.php', 'system/version.php', 'themes/default/index.php',
+        'themes/default/theme.json', 'plugins/p0-fixture/plugin.php', 'plugins/p0-fixture/plugin.json', 'system/sessions/sess_test',
+        'cache/stats-raw.log', 'cache/stats-raw.log.test.merging'] as $file) file_put_contents(ROOT_DIR . '/' . $file, 'fixture');
+    DataFile::writeMigrating(ROOT_DIR . '/config', ['installed' => true, 'theme' => 'default', 'plugins' => ['p0-fixture']]);
+    DataFile::write(ROOT_DIR . '/users/p0-archive-user.php', ['username' => 'p0-archive-user', 'remember' => [['selector' => 'test-only']]]);
+    $snapshot = new BackupManager(['backups_dir' => $extBackups, 'backups_keep' => 0]);
+    $result = $snapshot->create();
+    $snapshotPath = $snapshot->path($result['file'] ?? '');
+    ok($snapshotPath !== null && $snapshot->verifyArchive($snapshotPath, true), 'полный снимок проходит проверку всех файлов' . (isset($result['error']) ? ': ' . $result['error'] : ''));
+    if ($snapshotPath !== null) {
+        $zip = new ZipArchive();
+        $zip->open($snapshotPath);
+        foreach (['index.php', 'admin/index.php', 'plugins/p0-fixture/plugin.php', 'system/logs/activity.log', 'cache/stats-raw.log', 'cache/stats-raw.log.test.merging'] as $entry) {
+            ok($zip->locateName($entry) !== false, 'в полном снимке есть ' . $entry);
+        }
+        ok($zip->locateName('system/sessions/sess_test') === false, 'активные сессии исключены из архива');
+        $archivedUser = json_decode(preg_replace('/^<\?php.*?\?>/s', '', $zip->getFromName('users/p0-archive-user.php')), true);
+        eq([], $archivedUser['remember'], 'токены долговременного входа не возвращаются из архива');
+        ok(DataFile::read(ROOT_DIR . '/users/p0-archive-user.php')['remember'] !== [], 'резервное копирование не отзывает рабочий токен');
+        $zip->close();
+        DataFile::update(ROOT_DIR . '/config', fn(array $c) => array_merge($c, ['plugins' => ['missing-plugin']]));
+        ok(isset($snapshot->create()['error']), 'отсутствие активного плагина останавливает создание снимка');
+        ok($snapshot->verifyArchive($snapshotPath, true), 'предыдущий подтверждённый архив сохранён после отказа');
+    }
+}
+
+section('P1 — история, пакетные операции и метаданные');
+$defer = new RevisionManager(['revisions_keep' => 1]);
+writePost('p1-history', ['title' => 'Revision 1']);
+$first = $defer->snapshot('post', 'p1-history.md', 'admin');
+writePost('p1-history', ['title' => 'Revision 2']);
+ok($defer->snapshotRequired('post', 'p1-history.md', 'admin'), 'снимок подготовлен перед сохранением');
+eq(2, count($defer->all('post', 'p1-history.md')), 'старая версия сохраняется до подтверждения записи');
+eq('Revision 1', $defer->parsed('post', 'p1-history.md', $first)['meta']['title'] ?? null, 'старый снимок доступен после отказа записи');
+writePost('p1-history', ['title' => 'Revision 3']);
+$defer->prune('post', 'p1-history.md');
+eq(1, count($defer->all('post', 'p1-history.md')), 'после подтверждённой записи действует лимит истории');
+
+$redirectPath = ROOT_DIR . '/system/redirects.json';
+$oldMap = is_file($redirectPath) ? file_get_contents($redirectPath) : null;
+$redirects = new RedirectManager();
+ok(!$redirects->addMany(['/p1-before/' => '/p1-after/'], fn() => false), 'отказ основной операции отменяет пакет редиректов');
+eq($oldMap, is_file($redirectPath) ? file_get_contents($redirectPath) : null, 'карта редиректов восстановлена побайтно');
+
+$meta = PostForm::metadata('post', ['date' => '2025-01-03', 'related' => 'r1.md', 'tags' => '001, c#',
+    'cf_key' => ['x'], 'cf_value' => ['value'], 'seo_title' => 'SEO', 'category' => 'tech'],
+    ['username' => 'editor', 'role' => 'editor'], 'Preview', 'preview');
+$preview = (new ContentManager(['site_url' => 'https://s.ru', 'post_prefix' => 'blog', 'date_format' => 'Y-m-d']))
+    ->makePost($meta, 'body', ROOT_DIR . '/content/posts/preview.md');
+eq('https://s.ru/blog/tech/preview/', $preview->url(), 'предпросмотр получает приставки URL');
+eq('2025-01-03', $preview->date(), 'предпросмотр получает дату и формат сайта');
+eq(['001', 'c#'], $preview->tags, 'предпросмотр сохраняет теги');
+eq(['r1.md'], $preview->relatedSlugs, 'предпросмотр сохраняет ручные связи');
+eq('value', $preview->customFields['x'], 'предпросмотр сохраняет пользовательские поля');
+eq('SEO', $preview->seoTitle, 'предпросмотр сохраняет SEO');
+ok($preview->safeHtml, 'предпросмотр использует ту же обработку HTML');
+$pagePreview = (new ContentManager(['site_url' => 'https://s.ru']))->makePost(['slug' => 'about'], '', ROOT_DIR . '/content/pages/about.md');
+eq('https://s.ru/about/', $pagePreview->url(), 'URL страницы не содержит категорию постов');
+writePost('p1-default-a', ['status' => 'published', 'category' => '']);
+writePost('p1-default-b', ['status' => 'published', 'category' => Post::DEFAULT_CATEGORY]);
+$defaultPosts = array_map(fn(Post $p) => $p->slug, (new ContentManager($cfg))->posts(0, ['category' => Post::DEFAULT_CATEGORY]));
+ok(in_array('p1-default-a', $defaultPosts, true) && in_array('p1-default-b', $defaultPosts, true), 'виртуальная рубрика включает оба варианта хранения');
+
+if (class_exists('ZipArchive')) {
+    $installer = new PluginInstaller();
+    $archive = ROOT_DIR . '/p1-package.zip';
+    $package = function (array $files) use ($archive, $installer): array {
+        $zip = new ZipArchive();
+        $zip->open($archive, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        foreach ($files as $name => $body) $zip->addFromString($name, $body);
+        $zip->close();
+        clearstatcache();
+        return $installer->install(['name' => 'p1-package.zip', 'tmp_name' => $archive, 'error' => UPLOAD_ERR_OK, 'size' => filesize($archive)]);
+    };
+    ok(isset($package(['plugin.json' => '{broken', 'plugin.php' => '<?php'])['error']), 'битый манифест пакета отклоняется');
+    ok(isset($package(['plugin.json' => '{"id":"p1-package","name":"Package"}'])['error']), 'пакет без точки входа отклоняется');
+    ok(!is_dir(ROOT_DIR . '/plugins/p1-package'), 'отклонённый пакет не создаёт установленный каталог');
+    DataFile::update(ROOT_DIR . '/config', fn(array $c) => array_merge($c, ['plugins' => ['p1-package']]));
+    $valid = $package(['plugin.json' => '{"id":"p1-package","name":"Display Name"}', 'plugin.php' => '<?php']);
+    eq('p1-package', $valid['name'] ?? null, 'идентификатор пакета сохраняется отдельно от названия');
+    [$config] = DataFile::readWithLegacy(ROOT_DIR . '/config');
+    ok(!in_array('p1-package', $config['plugins'], true), 'установленный пакет остаётся выключенным');
+    ok($installer->delete('p1-package'), 'установленный пакет удаляется штатно');
+
+    $themeInstaller = new ThemeInstaller();
+    $zip = new ZipArchive();
+    $zip->open($archive, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+    $zip->addFromString('theme.json', '{"id":"p1-package-theme","name":"Test theme"}');
+    $zip->close();
+    clearstatcache();
+    ok(isset($themeInstaller->install(['name' => 'theme.zip', 'tmp_name' => $archive, 'error' => UPLOAD_ERR_OK, 'size' => filesize($archive)])['error']),
+        'тема без обязательных файлов отклонена');
+    $zip->open($archive, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+    $zip->addFromString('theme.json', '{"id":"p1-package-theme","name":"Test theme"}');
+    $zip->addFromString('assets/style.css', 'body{}');
+    foreach (['index','post','page','404'] as $template) $zip->addFromString($template . '.php', '<?php');
+    $zip->close();
+    clearstatcache();
+    $themeResult = $themeInstaller->install(['name' => 'theme.zip', 'tmp_name' => $archive, 'error' => UPLOAD_ERR_OK, 'size' => filesize($archive)]);
+    eq('p1-package-theme', $themeResult['name'] ?? null, 'полная тема принята');
+    ok($themeInstaller->isValid('p1-package-theme'), 'установленная тема разрешена для активации');
+    ok($themeInstaller->delete('p1-package-theme'), 'тема удалена');
+
+}
+
+mkdir(ROOT_DIR . '/themes/p1-theme/assets', 0755, true);
+$style = ROOT_DIR . '/themes/p1-theme/assets/style.css';
+file_put_contents($style, 'p {color:red}');
+$mtime = filemtime($style);
+$theme = new ThemeManager(['theme' => 'p1-theme', 'site_url' => 'https://s.ru']);
+$assetBefore = $theme->themeObject()->asset('style.css');
+file_put_contents($style, 'p {color:tan}');
+touch($style, $mtime);
+clearstatcache();
+ok($assetBefore !== $theme->themeObject()->asset('style.css'), 'версия CSS зависит от содержимого даже при прежнем mtime');
+eq('post', $theme->contentTemplate('missing-template', 'post'), 'пропавший шаблон материала заменяется базовым');
+eq('page', $theme->contentTemplate('layout', 'page'), 'служебный шаблон не используется как страница');
+
+section('P2 — поиск, стабильные страницы, Unicode');
+for ($i = 0; $i < 999; $i++) {
+    writePost('p2-search-' . $i, ['title' => 'p2matrix ' . $i, 'status' => 'published',
+        'date' => '2026-02-01'], 'fixture');
+    if ($i === 0 || $i === 48 || $i === 49 || $i === 50) {
+        $current = new SearchManager(new ContentManager($cfg));
+        eq($i + 1, $current->page('p2matrix', 0)['total'], 'точный итог поиска ' . ($i + 1));
+    }
+}
+writePage('p2-search-page', ['title' => 'p2matrix page', 'status' => 'published'], 'fixture');
+writePage('p2-search-draft', ['title' => 'p2matrix draft', 'status' => 'draft'], 'private');
+writePost('p2-search-private', ['title' => 'p2matrix private', 'status' => 'unlisted']);
+$search = new SearchManager(new ContentManager($cfg));
+eq(1000, $search->page('p2matrix', 0)['total'], 'все 1000 публичных совпадений, без черновиков');
+$files = [];
+for ($offset = 0; $offset < 1000; $offset += 50) {
+    $result = $search->page('p2matrix', $offset);
+    eq(50, count($result['posts']), '50 результатов на странице ' . (1 + $offset / 50));
+    foreach ($result['posts'] as $post) $files[] = $post->filePath;
+}
+eq(1000, count(array_unique($files)), 'нет дублей между 20 страницами');
+ok(in_array(ROOT_DIR . '/content/pages/p2-search-page.md', $files, true), 'статическая страница доступна поиску');
+eq(0, $search->page('p2matrix-inexistent', 0)['total'], 'пустой поиск');
+$reading = new Post(['title' => 'Чтение'], str_repeat('слово ', 1000), 'reading.md');
+eq(5, $reading->readingMinutes(), '1000 слов Unicode — 5 минут');
 
 echo "\n";
 if ($GLOBALS['__f'] === 0) {

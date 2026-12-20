@@ -24,6 +24,7 @@ final class ActivityLog
     private string $dir;
     private string $file;
     private bool $enabled;
+    private ?array $rows = null;
 
     /** @var array{user: string, role: string, ip: string} */
     private array $actor;
@@ -65,12 +66,9 @@ final class ActivityLog
             return;
         }
         if (!is_dir($this->dir) && !@mkdir($this->dir, 0755, true) && !is_dir($this->dir)) {
+            error_log('deeno activity: cannot create journal directory');
             return;
         }
-        if (is_file($this->file) && (int)@filesize($this->file) > self::MAX_BYTES) {
-            @rename($this->file, $this->file . '.1');
-        }
-
         $row = [
             'ts'     => time(),
             'user'   => $this->actor['user'],
@@ -89,7 +87,33 @@ final class ActivityLog
         if ($line === false) {
             return;
         }
-        @file_put_contents($this->file, $line . "\n", FILE_APPEND | LOCK_EX);
+        $lock = @fopen($this->file . '.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            if ($lock !== false) fclose($lock);
+            error_log('deeno activity: cannot lock journal');
+            return;
+        }
+        try {
+            clearstatcache();
+            if (is_file($this->file) && (int)@filesize($this->file) > self::MAX_BYTES) {
+                if (!@rename($this->file, $this->file . '.1')) error_log('deeno activity: rotation failed');
+            }
+            $bytes = $line . "\n";
+            clearstatcache();
+            $before = (int)@filesize($this->file);
+            $written = @file_put_contents($this->file, $bytes, FILE_APPEND);
+            if ($written !== strlen($bytes)) {
+                if (is_int($written) && $written > 0) {
+                    $file = @fopen($this->file, 'c');
+                    if ($file !== false) { @ftruncate($file, $before); fclose($file); }
+                }
+                error_log('deeno activity: journal write failed');
+            }
+            $this->rows = null;
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
     }
 
     /**
@@ -121,16 +145,31 @@ final class ActivityLog
                 $seen[$u] = true;
             }
         }
-        $list = array_keys($seen);
+        $list = array_map('strval', array_keys($seen));
         sort($list, SORT_NATURAL | SORT_FLAG_CASE);
         return $list;
     }
 
     /** Стереть журнал целиком (вместе с архивом ротации) */
-    public function clear(): void
+    public function clear(): bool
     {
-        @unlink($this->file);
-        @unlink($this->file . '.1');
+        if (!is_dir($this->dir)) return true;
+        $lock = @fopen($this->file . '.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            if ($lock !== false) fclose($lock);
+            return false;
+        }
+        try {
+            $ok = true;
+            foreach ([$this->file, $this->file . '.1'] as $path) {
+                if (is_file($path) && !@unlink($path)) $ok = false;
+            }
+            $this->rows = null;
+            return $ok;
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
     }
 
     /**
@@ -140,16 +179,25 @@ final class ActivityLog
      */
     private function read(array $filter = []): array
     {
-        $lines = [];
-        // Сначала свежий журнал, затем архив ротации: внутри каждого файла
-        // записи идут по возрастанию времени, поэтому переворачиваем каждый
-        foreach ([$this->file, $this->file . '.1'] as $path) {
-            if (!is_file($path)) {
-                continue;
+        if ($this->rows === null) {
+            $this->rows = [];
+            $lock = @fopen($this->file . '.lock', 'c');
+            if ($lock === false || !flock($lock, LOCK_SH)) {
+                if ($lock !== false) fclose($lock);
+                return [];
             }
-            $raw = @file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-            if ($raw !== false) {
-                $lines = array_merge($lines, array_reverse($raw));
+            try {
+                foreach ([$this->file, $this->file . '.1'] as $path) {
+                    $lines = is_file($path) ? @file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : false;
+                    if ($lines === false) continue;
+                    foreach (array_reverse($lines) as $line) {
+                        $row = json_decode($line, true);
+                        if (is_array($row) && isset($row['event'])) $this->rows[] = $row;
+                    }
+                }
+            } finally {
+                flock($lock, LOCK_UN);
+                fclose($lock);
             }
         }
 
@@ -158,11 +206,7 @@ final class ActivityLog
         $q     = mb_strtolower(trim((string)($filter['q'] ?? '')), 'UTF-8');
 
         $rows = [];
-        foreach ($lines as $line) {
-            $row = json_decode($line, true);
-            if (!is_array($row) || !isset($row['event'])) {
-                continue;   // битая строка (обрыв записи) — молча пропускаем
-            }
+        foreach ($this->rows as $row) {
             if ($user !== '' && (string)($row['user'] ?? '') !== $user) {
                 continue;
             }
@@ -227,6 +271,7 @@ final class ActivityLog
             'page.deleted'      => 'Страница удалена',
             'page.restored'     => 'Страница восстановлена из версии',
             'category.saved'    => 'Категория сохранена',
+            'category.reordered' => 'Порядок материалов изменён',
             'category.deleted'  => 'Категория удалена',
             'media.uploaded'    => 'Файл загружен',
             'media.deleted'     => 'Файл удалён',

@@ -9,17 +9,9 @@ $e = fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
 $categoryManager = new CategoryManager();
 
 // Дерево: раздел = категория, статья = пост в ней. Порядок — из настроек.
-$postsByCat = [];
-foreach ($cms->posts(0) as $p) {
-    $slug = $p->category !== '' ? $p->category : Post::DEFAULT_CATEGORY;
-    $postsByCat[$slug][] = $p;
-}
-$sections = $categoryManager->ordered(array_keys($postsByCat), $site->categoryOrder);
-$docFlat  = []; // плоский список статей в порядке дерева — для пред/след
-foreach ($sections as $s) {
-    $postsByCat[$s] = ContentManager::orderPostsBy($postsByCat[$s], $site->articleOrder);
-    foreach ($postsByCat[$s] as $p) { $docFlat[] = $p; }
-}
+$postsByCat = ContentManager::documentationGroups($cms->posts(), $site->categoryOrder, $site->articleOrder);
+$sections = array_map('strval', array_keys($postsByCat));
+$docFlat = array_merge([], ...array_values($postsByCat));
 $activeSlug = isset($post) ? $post->slug : '';
 
 // Иконка пункта дерева: картинка (путь) или эмодзи/текст. Пусто — ничего.
@@ -38,6 +30,8 @@ $docPages = $cms->menuPages();
 $lang = str_starts_with(strtolower((string)$site->language), 'en') ? 'en' : 'ru';
 $trDict = [
     'Поиск' => 'Search',
+    'Найдено:' => 'Found:',
+    'Страницы' => 'Pages',
     'Введите запрос' => 'Search…',
     'Нажмите Enter, чтобы начать поиск' => 'Press Enter to search',
     'Работает на deeno' => 'Powered by deeno',
@@ -109,6 +103,7 @@ $tr = fn(string $s): string => $lang === 'en' ? ($trDict[$s] ?? $s) : $s;
     $reorderAttrs = $canReorder
         ? ' data-reorder-url="' . $e($reorder['url']) . '"'
           . ' data-reorder-csrf="' . $e($reorder['csrf']) . '"'
+          . ' data-reorder-version="' . $e($reorder['version']) . '"'
           . ' data-reorder-manual="' . (!empty($reorder['manualPosts']) ? '1' : '0') . '"'
           . ' data-reorder-hint="' . $e($tr('Порядок статей задан сортировкой в Настройках. Перенести статью в другой раздел можно и сейчас.')) . '"'
         : '';
@@ -130,7 +125,7 @@ $tr = fn(string $s): string => $lang === 'en' ? ($trDict[$s] ?? $s) : $s;
           </button>
           <div class="tree__items">
             <?php foreach ($postsByCat[$s] as $p): ?>
-              <a class="tree__link<?= $p->slug === $activeSlug ? ' active' : '' ?>" data-file="<?= $e(basename($p->filePath)) ?>" href="<?= $e($p->url()) ?>"><?= $renderIcon($p->icon) ?><span class="tree__label"><?= $e($p->title) ?></span></a>
+              <a class="tree__link<?= $p->slug === $activeSlug ? ' active' : '' ?>" data-file="<?= $e(basename($p->filePath)) ?>" data-position="<?= (int)$p->position ?>" href="<?= $e($p->url()) ?>"><?= $renderIcon($p->icon) ?><span class="tree__label"><?= $e($p->title) ?></span></a>
             <?php endforeach; ?>
           </div>
         </div>

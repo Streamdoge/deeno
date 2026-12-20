@@ -30,14 +30,14 @@ if ($action === 'themes') {
             csrfFail();
         }
         $name   = (string)($_POST['name'] ?? '');
-        $themes = array_map('basename', glob(ROOT_DIR . '/themes/*', GLOB_ONLYDIR) ?: []);
-        if (in_array($name, $themes, true)) {
-            $config['theme'] = $name;
-            DataFile::writeMigrating(ROOT_DIR . '/config', $config);
+        if ($installer->isValid($name)) {
+            if (!DataFile::update(ROOT_DIR . '/config', fn(array $current) => array_merge($current, ['theme' => $name]))) {
+                adminRedirect($adminBase . 'themes/?error=' . urlencode(t('Не удалось сохранить настройки.')));
+            }
             activityLog('theme.activated', $name);
             adminRedirect($adminBase . 'themes/?activated=1');
         }
-        adminRedirect($adminBase . 'themes/');
+        adminRedirect($adminBase . 'themes/?error=' . urlencode(t('В архиве отсутствуют обязательные файлы расширения.')));
     }
 
     if ($sub === 'install' && $isPost) {
@@ -59,10 +59,10 @@ if ($action === 'themes') {
         }
         $name = (string)($_POST['name'] ?? '');
         // Нельзя удалить активную тему и default (база наследования)
-        if ($name !== ($config['theme'] ?? '') && $name !== ThemeManager::FALLBACK_THEME) {
-            $installer->delete($name);
-            activityLog('theme.deleted', $name);
+        if ($name === ($config['theme'] ?? '') || $name === ThemeManager::FALLBACK_THEME || !$installer->delete($name)) {
+            adminRedirect($adminBase . 'themes/?error=' . urlencode(t('Не удалось удалить тему.')));
         }
+        activityLog('theme.deleted', $name);
         adminRedirect($adminBase . 'themes/?deleted=1');
     }
 

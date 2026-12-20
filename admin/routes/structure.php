@@ -55,6 +55,7 @@ if ($action === 'structure') {
     adminRender('structure', $common + [
         'title'          => t('Структура'),
         'tree'           => $tree,
+        'structureVersion' => $cms->structureVersionForView(),
         'manualPosts'    => (string)($config['article_order'] ?? 'manual') === 'manual',
         'manualSections' => (string)($config['category_order'] ?? 'alpha') === 'manual',
     ]);

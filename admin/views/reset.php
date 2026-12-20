@@ -21,10 +21,10 @@ defined('FFC_ADMIN') or exit;
       if (m && t === 'dark') m.setAttribute('content', '#0F1117');
     } catch (e) {}
   </script>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <title><?= e(t('Восстановление пароля')) ?> / <?= e($siteTitle) ?></title>
-  <link rel="stylesheet" href="<?= e($adminBase) ?>assets/admin.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/admin.css') ?>">
+  <link rel="stylesheet" href="<?= e(adminAsset('admin.css')) ?>">
 </head>
 <body class="login-page">
 

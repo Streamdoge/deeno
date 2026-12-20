@@ -11,7 +11,7 @@ $menuCategories = [];
 foreach ($cms->posts() as $p) {
     $menuCategories[$p->category !== '' ? $p->category : Post::DEFAULT_CATEGORY] = true;
 }
-$menuCategories = array_keys($menuCategories);
+$menuCategories = array_map('strval', array_keys($menuCategories));
 sort($menuCategories);
 $categoryManager = new CategoryManager();
 

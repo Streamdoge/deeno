@@ -27,7 +27,7 @@ $postCategorySlug = $post->category !== '' ? $post->category : Post::DEFAULT_CAT
   <?php if (!empty($post->tags)): ?>
     <p class="entry__tags">
       <?php foreach ($post->tags as $tg): ?>
-        <a href="<?= $e($site->url . '/tag/' . $tg . '/') ?>">#<?= $e($tg) ?></a>
+        <a href="<?= $e($site->url . '/tag/' . rawurlencode((string)$tg) . '/') ?>">#<?= $e($tg) ?></a>
       <?php endforeach; ?>
     </p>
   <?php endif; ?>

@@ -15,23 +15,33 @@ class SearchManager
     /** @return Post[] отсортированные по релевантности */
     public function search(string $query, int $limit = 50): array
     {
+        return $this->page($query, 0, $limit)['posts'];
+    }
+
+    /** @return array{posts: Post[], total: int} */
+    public function page(string $query, int $offset, int $limit = 50): array
+    {
         $query = trim($query);
-        if (mb_strlen($query) < self::MIN_QUERY) return [];
+        if (mb_strlen($query) < self::MIN_QUERY) return ['posts' => [], 'total' => 0];
 
         $terms = preg_split('/\s+/u', mb_strtolower($query, 'UTF-8')) ?: [];
         $terms = array_values(array_filter($terms, fn($t) => mb_strlen($t) >= self::MIN_QUERY));
-        if ($terms === []) return [];
+        if ($terms === []) return ['posts' => [], 'total' => 0];
 
         $scored = [];
-        foreach ($this->cms->posts() as $post) {
+        foreach (array_merge($this->cms->posts(), $this->cms->pages()) as $post) {
+            if (!in_array($post->status, ['published', 'sticky'], true)) continue;
             $score = $this->score($post, $terms);
             if ($score > 0) {
                 $scored[] = ['post' => $post, 'score' => $score];
             }
         }
 
-        usort($scored, fn($a, $b) => $b['score'] <=> $a['score']);
-        return array_map(fn($s) => $s['post'], array_slice($scored, 0, $limit));
+        usort($scored, fn($a, $b) => ($b['score'] <=> $a['score'])
+            ?: strcmp($b['post']->dateRaw, $a['post']->dateRaw)
+            ?: strcmp($a['post']->filePath, $b['post']->filePath));
+        return ['posts' => array_map(fn($s) => $s['post'], array_slice($scored, $offset, $limit)),
+            'total' => count($scored)];
     }
 
     // ----------------------------------------------------------------
@@ -54,7 +64,7 @@ class SearchManager
             if (str_contains($excerpt, $term))  $termScore += 2;
 
             if ($termScore === 0) {
-                $body ??= mb_strtolower($post->rawBody(), 'UTF-8');
+                $body ??= mb_strtolower($post->rawBody(false), 'UTF-8');
                 if (str_contains($body, $term)) $termScore += 1;
             }
 

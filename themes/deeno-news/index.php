@@ -10,7 +10,7 @@ $categoryManager = new CategoryManager();
   <header class="list-head">
     <p class="list-head__eyebrow"><?= $e($tr('Поиск')) ?></p>
     <h1>«<?= $e($searchQuery) ?>»</h1>
-    <p class="list-head__meta"><?= $e($tr('Найдено:')) ?> <?= count($posts) ?></p>
+    <p class="list-head__meta"><?= $e($tr('Найдено:')) ?> <?= $total ?? count($posts) ?></p>
   </header>
 <?php elseif (isset($tag)): ?>
   <header class="list-head">
@@ -68,16 +68,8 @@ $categoryManager = new CategoryManager();
   <?php if (isset($total, $perPage) && $total > $perPage): ?>
     <?php
       $totalPages = (int)ceil($total / $perPage);
-      $base = $site->url . '/';
-      if (isset($author)) {
-          $base .= 'author/' . rawurlencode($author['username']) . '/';
-      } elseif (isset($archive)) {
-          $base .= $archive['year'] . '/' . ($archive['month'] !== null ? sprintf('%02d', $archive['month']) . '/' : '');
-      } elseif (isset($category) && $category !== '') {
-          $base = $site->categoryUrl($category);
-      }
-      $pageUrl = fn(int $n): string => $n <= 1 ? $base : $base . 'page/' . $n . '/';
-    ?>
+      $pageUrl = $paginationUrl;
+      ?>
     <nav class="pagination" aria-label="Страницы">
       <?php if ($currentPage > 1): ?>
         <a class="pagination__arrow" href="<?= $e($pageUrl($currentPage - 1)) ?>">←</a>

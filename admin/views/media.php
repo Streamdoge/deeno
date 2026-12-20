@@ -22,8 +22,12 @@ $canDelete = in_array($user['role'] ?? '', ['admin', 'editor'], true);
   <p class="muted" style="margin-bottom:0">jpg, png, gif, webp, pdf · <?= e(t('до 10 МБ')) ?></p>
 </div>
 
+<form method="get" action="<?= e($adminBase) ?>media/" class="media-toolbar">
+  <input type="search" name="q" value="<?= e($query) ?>" placeholder="<?= e(t('Поиск')) ?>" aria-label="<?= e(t('Поиск')) ?>">
+  <button type="submit" class="btn btn--secondary"><?= e(t('Поиск')) ?></button>
+</form>
 <?php if (empty($items)): ?>
-  <div class="card"><p class="muted" style="margin:0"><?= e(t('Медиатека пуста.')) ?></p></div>
+  <div class="card"><p class="muted" style="margin:0"><?= e(t($query !== '' ? 'Ничего не найдено.' : 'Медиатека пуста.')) ?></p></div>
 <?php else: ?>
   <div class="media-toolbar">
     <div class="segmented" role="group" aria-label="<?= e(t('Вид')) ?>">
@@ -49,13 +53,22 @@ $canDelete = in_array($user['role'] ?? '', ['admin', 'editor'], true);
         <div class="media-item__actions">
           <button type="button" class="btn btn--small btn--secondary js-copy-url" data-url="<?= e($item['url']) ?>" title="<?= e(t('Копировать URL')) ?>"><?= icon('link') ?></button>
           <?php if ($canDelete): ?>
-            <button type="button" class="btn btn--small btn--danger js-media-delete"
+            <button type="button" class="btn btn--small btn--danger js-media-delete" aria-label="<?= e(t('Удалить')) ?>"
                     data-url="<?= e($item['url']) ?>" data-title="<?= e($item['name']) ?>"><?= icon('trash') ?></button>
           <?php endif; ?>
         </div>
       </div>
     <?php endforeach; ?>
   </div>
+<?php endif; ?>
+
+<?php if ($lastPage > 1): ?>
+  <?php $pageUrl = fn(int $n): string => $adminBase . 'media/?' . http_build_query(['q' => $query, 'page' => $n]); ?>
+  <nav class="lookup-pages" aria-label="<?= e(t('Страницы')) ?>">
+    <?php if ($page > 1): ?><a href="<?= e($pageUrl($page - 1)) ?>" class="btn btn--secondary" aria-label="<?= e(t('Предыдущая страница')) ?>">←</a><?php endif; ?>
+    <span><?= $page ?> / <?= $lastPage ?></span>
+    <?php if ($page < $lastPage): ?><a href="<?= e($pageUrl($page + 1)) ?>" class="btn btn--secondary" aria-label="<?= e(t('Следующая страница')) ?>">→</a><?php endif; ?>
+  </nav>
 <?php endif; ?>
 
 <!-- Модальное окно подтверждения удаления файла -->

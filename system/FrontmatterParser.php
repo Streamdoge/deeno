@@ -27,7 +27,10 @@ class FrontmatterParser
         // или горизонтальная линия в теле не обрывают frontmatter преждевременно.
         if (preg_match('/^---[ \t]*\n(.*?\n)?---[ \t]*(?:\n|$)/s', $content, $m)) {
             $meta = self::parseYaml($m[1] ?? '');
-            $body = ltrim(substr($content, strlen($m[0])));
+            $body = substr($content, strlen($m[0]));
+            if (str_starts_with($body, "\n")) {
+                $body = substr($body, 1);
+            }
         }
 
         return ['meta' => $meta, 'body' => $body];
@@ -66,7 +69,9 @@ class FrontmatterParser
                 if (str_starts_with($rawValue, '[') && str_ends_with($rawValue, ']')) {
                     $inner = substr($rawValue, 1, -1);
                     $items = array_map(
-                        fn($v) => self::castValue(trim($v, " \t'\"")),
+                        fn($v) => in_array($key, ['tags', 'related'], true)
+                            ? trim($v, " \t'\"")
+                            : self::castValue(trim($v)),
                         explode(',', $inner)
                     );
                     $result[$key] = array_filter($items, fn($v) => $v !== '');
@@ -77,7 +82,9 @@ class FrontmatterParser
                     $currentKey = $key;
                     $inBlock = true;
                 } else {
-                    $result[$key] = self::castValue($rawValue);
+                    $result[$key] = in_array($key, ['slug', 'category', 'author'], true)
+                        ? trim($rawValue, "'\"")
+                        : self::castValue($rawValue);
                 }
             }
         }

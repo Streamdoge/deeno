@@ -30,7 +30,7 @@
       <?php endforeach; ?>
     </nav>
     <form class="site-search" method="get" action="<?= htmlspecialchars($site->url . '/search/', ENT_QUOTES, 'UTF-8') ?>">
-      <input type="search" name="q" placeholder="Поиск…"
+      <input type="search" name="q" placeholder="<?= $site->language === 'en' ? 'Search…' : 'Поиск…' ?>"
              value="<?= htmlspecialchars((string)($searchQuery ?? ''), ENT_QUOTES, 'UTF-8') ?>">
     </form>
   </div>

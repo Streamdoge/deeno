@@ -35,7 +35,7 @@ if ($action === 'reset' && $user === null) {
     // Ссылка из письма: проверяем токен, показываем форму нового пароля
     if ($rUser !== '' && $rTok !== '') {
         $target  = $users->find($rUser);
-        $tokenOk = $target !== null
+        $tokenOk = $target !== null && !empty($target['active'])
             && Security::verifyResetToken($rUser, $rExp, (string)($target['password'] ?? ''), $rTok);
         if (!$tokenOk) {
             $resetErr = t('Ссылка недействительна или устарела. Запросите новую.');
@@ -63,7 +63,7 @@ if ($action === 'reset' && $user === null) {
                         . t('Если вы не запрашивали смену пароля — просто игнорируйте это письмо.'));
                 }
                 // Нейтральный ответ: не раскрываем, существует ли аккаунт
-                $resetMsg = t('Если такой пользователь существует и у него указан email — письмо отправлено. Не пришло? Проверьте спам или обратитесь к администратору.');
+                $resetMsg = t('Если такой пользователь существует и у него указан email, запрос на восстановление обработан. Не пришло письмо? Проверьте спам или обратитесь к администратору.');
             }
         }
 
@@ -77,12 +77,15 @@ if ($action === 'reset' && $user === null) {
                 $resetErr = t('Пароли не совпадают.');
             } else {
                 $target = UserManager::withNewPassword((array)$users->find($rUser), $p1);
-                $users->save($target);
-                // Журнал ведём от имени владельца аккаунта: вошедшего тут нет,
-                // а событие важное — смена пароля по ссылке из письма
-                (new ActivityLog($config, $target, $security->clientIp()))
-                    ->record('auth.password_reset', $rUser);
-                adminRedirect($adminBase . '?reset_done=1');
+                if (!$users->save($target)) {
+                    $resetErr = t('Не удалось сохранить изменения.');
+                } else {
+                    // Журнал ведём от имени владельца аккаунта: вошедшего тут нет,
+                    // а событие важное — смена пароля по ссылке из письма
+                    (new ActivityLog($config, $target, $security->clientIp()))
+                        ->record('auth.password_reset', $rUser);
+                    adminRedirect($adminBase . '?reset_done=1');
+                }
             }
         }
     }

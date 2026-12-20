@@ -45,16 +45,20 @@ class PluginManager
     public static function all(): array
     {
         $plugins = [];
-        foreach (glob(self::dir() . '*/plugin.json') ?: [] as $file) {
-            $meta = json_decode((string)@file_get_contents($file), true);
-            if (!is_array($meta)) continue;
-            $dirName = basename(dirname($file));
+        foreach (glob(self::dir() . '*', GLOB_ONLYDIR) ?: [] as $dir) {
+            $dirName = basename($dir);
+            if (!preg_match('/^[a-z0-9][a-z0-9_-]*$/', $dirName)) continue;
+            $meta = json_decode((string)@file_get_contents($dir . '/plugin.json'), true);
+            $valid = is_array($meta) && is_string($meta['name'] ?? null) && trim($meta['name']) !== ''
+                && (!isset($meta['id']) || $meta['id'] === $dirName) && is_file($dir . '/plugin.php');
+            $meta = is_array($meta) ? $meta : [];
             $plugins[$dirName] = [
                 'dir'         => $dirName,
-                'name'        => (string)($meta['name'] ?? $dirName),
-                'description' => (string)($meta['description'] ?? ''),
-                'version'     => (string)($meta['version'] ?? ''),
-                'author'      => (string)($meta['author'] ?? ''),
+                'valid'       => $valid,
+                'name'        => is_string($meta['name'] ?? null) ? $meta['name'] : $dirName,
+                'description' => is_string($meta['description'] ?? null) ? $meta['description'] : '',
+                'version'     => is_string($meta['version'] ?? null) ? $meta['version'] : '',
+                'author'      => is_string($meta['author'] ?? null) ? $meta['author'] : '',
                 'settings'    => self::normalizeSchema($meta['settings'] ?? null),
             ];
         }
@@ -70,9 +74,20 @@ class PluginManager
     }
 
     /** Подключить включённые плагины (вызывается один раз при старте) */
+    public static function safeMode(): bool
+    {
+        return getenv('DEENO_SAFE_MODE') === '1';
+    }
+
     public static function loadEnabled(array $config): void
     {
+        if (self::safeMode()) return;
+        $all = self::all();
         foreach (self::enabled($config) as $name) {
+            if (empty($all[$name]['valid'])) {
+                error_log('deeno plugin: invalid package ' . $name);
+                continue;
+            }
             // Имя каталога уже сверено со сканом all(), но перестрахуемся
             if (!preg_match('/^[a-z0-9_-]+$/i', $name)) continue;
             $file = self::dir() . $name . '/plugin.php';
@@ -99,8 +114,9 @@ class PluginManager
         $out = [];
         foreach ($raw as $field) {
             if (!is_array($field)) continue;
-            $key  = (string)($field['key'] ?? '');
-            $type = (string)($field['type'] ?? 'text');
+            $key  = $field['key'] ?? '';
+            $type = $field['type'] ?? 'text';
+            if (!is_string($key) || !is_string($type)) continue;
             if (!preg_match('/^[a-z0-9_-]{1,64}$/i', $key)) continue;
             if (!in_array($type, self::FIELD_TYPES, true)) continue;
 
@@ -108,6 +124,7 @@ class PluginManager
             if ($type === 'select') {
                 foreach ((array)($field['options'] ?? []) as $ok => $ov) {
                     // Допускаем и список ["a","b"], и словарь {"a":"Подпись"}
+                    if (!is_scalar($ov)) continue;
                     $options[(string)(is_int($ok) ? $ov : $ok)] = (string)$ov;
                 }
                 if ($options === []) continue;   // select без вариантов бессмыслен
@@ -115,11 +132,11 @@ class PluginManager
 
             $out[] = [
                 'key'     => $key,
-                'label'   => (string)($field['label'] ?? $key),
+                'label'   => is_string($field['label'] ?? null) ? $field['label'] : $key,
                 'type'    => $type,
-                'default' => $field['default'] ?? ($type === 'checkbox' ? false : ''),
+                'default' => is_scalar($field['default'] ?? null) ? $field['default'] : ($type === 'checkbox' ? false : ''),
                 'options' => $options,
-                'hint'    => (string)($field['hint'] ?? ''),
+                'hint'    => is_string($field['hint'] ?? null) ? $field['hint'] : '',
             ];
         }
         return $out;
@@ -208,13 +225,14 @@ class PluginManager
     }
 
     /** Забыть настройки плагина (вызывается при его удалении) */
-    public static function forget(string $plugin): void
+    public static function forget(string $plugin): bool
     {
-        DataFile::update(self::dataPath(), function (array $data) use ($plugin): array {
+        $ok = DataFile::update(self::dataPath(), function (array $data) use ($plugin): array {
             unset($data[$plugin]);
             return $data;
         });
         self::$data = null;
+        return $ok;
     }
 
     // ----------------------------------------------------------------

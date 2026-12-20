@@ -32,13 +32,13 @@ $bio = $site->tagline !== '' ? $site->tagline : $site->description;
   <?php endif; ?>
 
   <div class="entry__content">
-    <?= $post->content() ?>
+    <?= $post->content(false) ?>
   </div>
 
   <?php if (!empty($post->tags)): ?>
     <p class="entry__tags">
       <?php foreach ($post->tags as $tg): ?>
-        <a href="<?= $e($site->url . '/tag/' . $tg . '/') ?>">#<?= $e($tg) ?></a>
+        <a href="<?= $e($site->url . '/tag/' . rawurlencode((string)$tg) . '/') ?>">#<?= $e($tg) ?></a>
       <?php endforeach; ?>
     </p>
   <?php endif; ?>

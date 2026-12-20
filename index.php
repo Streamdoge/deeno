@@ -1,15 +1,23 @@
 <?php
 declare(strict_types=1);
 
-// Встроенный сервер PHP (разработка): статику отдаём напрямую, как Apache,
-// но .md/.json остаются закрытыми — как их закрывает .htaccess в production
+// Встроенный PHP-сервер придерживается ограничений на прямой доступ Apache/nginx.
 if (PHP_SAPI === 'cli-server') {
-    $p = (string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+    $p = rawurldecode(explode('?', $_SERVER['REQUEST_URI'] ?? '/', 2)[0]);
+    $p = preg_replace('~/+~', '/', $p) ?? $p;
     $f = __DIR__ . $p;
-    if ($p === '/install.php' && is_file($f)) {
-        return false; // мастер установки исполняется напрямую, как на Apache
+    if (str_contains($p, "\0") || str_contains($p, '\\')
+        || preg_match('~^/(?:system|users|cache|content|backups|admin/views)(?:/|$)~i', $p)
+        || preg_match('~(?:^|/)[.](?!well-known(?:/|$))~i', $p)
+        || preg_match('~[.](md|json|log|key|lock)$~i', $p)
+        || preg_match('~^/media/.*[.](php|phtml|php[0-9]|phar|cgi|pl|py)([.]|$)~i', $p)) {
+        http_response_code(403);
+        exit('Forbidden');
     }
-    if ($p !== '/' && is_file($f) && !preg_match('/\.(php|md|json|log)$/i', $p) && !str_contains($p, '..')) {
+    if ($p === '/install.php' && is_file($f)) {
+        return false;
+    }
+    if ($p !== '/' && is_file($f) && !preg_match('/[.]php$/i', $p)) {
         return false;
     }
 }
@@ -26,7 +34,11 @@ spl_autoload_register(function (string $class): void {
 });
 
 // Конфиг — guard-файл config.php (см. DataFile); config.json читается как legacy
-[$config] = DataFile::readWithLegacy(ROOT_DIR . '/config');
+[$config, $configPath] = DataFile::readWithLegacy(ROOT_DIR . '/config');
+if ($configPath !== null && $config === null) {
+    http_response_code(500);
+    exit('Config is damaged or unreadable. Restore it from a verified backup.');
+}
 
 // Zero-config установка: нет пользователей ИЛИ нет конфига —
 // значит CMS ещё не установлена, отправляем в мастер (он создаст и то и другое).
@@ -40,6 +52,10 @@ if ($notInstalled && is_file(ROOT_DIR . '/install.php')) {
     }
     header('Location: ' . rtrim($dir, '/') . '/install.php');
     exit;
+}
+if (is_array($config) && array_key_exists('installed', $config) && $config['installed'] === false) {
+    http_response_code(503);
+    exit('Installation is incomplete. Check the configuration and users before resuming the setup.');
 }
 if (!is_array($config)) {
     http_response_code(500);
@@ -57,6 +73,10 @@ if (!empty($config['timezone'])) {
 
 // Плагины (см. PLUGINS.md)
 PluginManager::loadEnabled($config);
+if (PluginManager::safeMode()) {
+    $config['theme'] = ThemeManager::FALLBACK_THEME;
+    $config['cache_enabled'] = false;
+}
 
 // Ядро
 $cache = new CacheManager($config);

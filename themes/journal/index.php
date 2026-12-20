@@ -19,9 +19,9 @@ if ($isHome && $currentPage === 1 && count($posts) > 1) {
 
 <?php if (isset($searchQuery)): ?>
   <header class="section-head">
-    <p class="section-head__eyebrow">Поиск</p>
+    <p class="section-head__eyebrow"><?= $site->language === 'en' ? 'Search' : 'Поиск' ?></p>
     <h1 class="section-head__title">«<?= $e($searchQuery) ?>»</h1>
-    <p class="section-head__meta">Найдено: <?= count($posts) ?></p>
+    <p class="section-head__meta"><?= $site->language === 'en' ? 'Found:' : 'Найдено:' ?> <?= $total ?? count($posts) ?></p>
   </header>
 <?php elseif (isset($tag)): ?>
   <header class="section-head">
@@ -49,7 +49,7 @@ if ($isHome && $currentPage === 1 && count($posts) > 1) {
 <?php endif; ?>
 
 <?php if (empty($posts)): ?>
-  <p class="list-empty"><?= isset($searchQuery) ? 'Ничего не найдено. Попробуйте другой запрос.' : 'Постов пока нет.' ?></p>
+  <p class="list-empty"><?= isset($searchQuery) ? ($site->language === 'en' ? 'Nothing found. Try another query.' : 'Ничего не найдено. Попробуйте другой запрос.') : 'Постов пока нет.' ?></p>
 <?php else: ?>
 
   <?php if ($cover !== null): ?>
@@ -81,7 +81,7 @@ if ($isHome && $currentPage === 1 && count($posts) > 1) {
         <?php if (!empty($post->tags)): ?>
           <p class="story__tags">
             <?php foreach ($post->tags as $tg): ?>
-              <a href="<?= $e($site->url . '/tag/' . $tg . '/') ?>">#<?= $e($tg) ?></a>
+              <a href="<?= $e($site->url . '/tag/' . rawurlencode((string)$tg) . '/') ?>">#<?= $e($tg) ?></a>
             <?php endforeach; ?>
           </p>
         <?php endif; ?>
@@ -92,16 +92,8 @@ if ($isHome && $currentPage === 1 && count($posts) > 1) {
   <?php if (isset($total, $perPage) && $total > $perPage): ?>
     <?php
       $totalPages = (int)ceil($total / $perPage);
-      $base = $site->url . '/';
-      if (isset($author)) {
-          $base .= 'author/' . rawurlencode($author['username']) . '/';
-      } elseif (isset($archive)) {
-          $base .= $archive['year'] . '/' . ($archive['month'] !== null ? sprintf('%02d', $archive['month']) . '/' : '');
-      } elseif (isset($category) && $category !== '') {
-          $base = $site->categoryUrl($category);
-      }
-      $prevUrl = $currentPage > 2 ? $base . 'page/' . ($currentPage - 1) . '/' : $base;
-      $nextUrl = $base . 'page/' . ($currentPage + 1) . '/';
+      $prevUrl = $paginationUrl(max(1, $currentPage - 1));
+      $nextUrl = $paginationUrl($currentPage + 1);
     ?>
     <nav class="pagination" aria-label="Страницы">
       <?php if ($currentPage > 1): ?>

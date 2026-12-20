@@ -19,12 +19,12 @@ $uiTheme = ($adminTheme ?? 'light') === 'dark' ? 'dark' : 'light';
        тёмная #0F1117). Работает в Chrome/Android и Safari до 26; Safari 26 тег
        игнорирует и берёт цвет из фона страницы. -->
   <meta name="theme-color" content="<?= $uiTheme === 'dark' ? '#0F1117' : '#f9fafb' ?>">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <meta name="csrf" content="<?= e($security->csrfToken()) ?>">
   <?php if (($siteFavicon ?? '') !== ''): ?><link rel="icon" href="<?= e($siteFavicon) ?>"><?php endif; ?>
   <title><?= e($title) ?> / <?= e($siteTitle) ?></title>
-  <link rel="stylesheet" href="<?= e($adminBase) ?>assets/admin.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/admin.css') ?>">
+  <link rel="stylesheet" href="<?= e(adminAsset('admin.css')) ?>">
   <?php /* Точка расширения для плагинов: свои стили/мета в <head> админки.
            Инлайн-скрипты здесь не пройдут — у админки строгий CSP с nonce. */ ?>
   <?= Hooks::filter('admin.head', '') ?>
@@ -128,21 +128,28 @@ $uiTheme = ($adminTheme ?? 'light') === 'dark' ? 'dark' : 'light';
 </div>
 
 <!-- Джамп-бар: поиск по контенту и быстрые действия (⌘K) -->
-<div class="modal jump" id="jump-modal" hidden>
+<div class="modal jump" id="jump-modal" aria-label="<?= e(t('Быстрый переход')) ?>" hidden>
   <div class="modal__box jump__box">
     <div class="jump__field">
       <?= icon('search') ?>
-      <input type="text" id="jump-input" autocomplete="off"
+      <input type="text" id="jump-input" aria-label="<?= e(t('Быстрый переход')) ?>" autocomplete="off"
              placeholder="<?= e(t('Найти пост, страницу или действие…')) ?>">
       <kbd>Esc</kbd>
     </div>
     <div class="jump__list" id="jump-list" role="listbox"></div>
+    <?php include __DIR__ . '/_lookup-pages.php'; ?>
   </div>
 </div>
 
-<?php if (!empty($migrated)): ?>
+<?php if (PluginManager::safeMode()): ?>
+  <div class="alert alert--danger"><?= e(t('Режим восстановления: расширения не загружаются.')) ?></div>
+<?php endif; ?>
+
+<?php if (!empty($migrationError)): ?>
+  <div class="alert alert--danger"><?= e(t('Обновление данных не завершено. Проверьте конфигурацию и права записи.')) ?></div>
+<?php elseif (!empty($migrated)): ?>
   <?php /* Миграции данных после обновления кода — сообщаем, что всё прошло */ ?>
-  <div class="alert alert--success" data-toast><?= e(sprintf(t('Данные обновлены до версии %s.'), (string)end($migrated))) ?></div>
+  <div class="alert alert--success" data-toast><?= e(sprintf(t('Данные обновлены до версии %s.'), (string)$currentBuild)) ?></div>
 <?php endif; ?>
 
 <?php if (isset($_GET['demo'])): ?>
@@ -156,8 +163,16 @@ window.DEENO_ADMIN_BASE = <?= json_encode($adminBase, JSON_THROW_ON_ERROR) ?>;
 window.DEENO_MAX_UPLOAD = <?= (int)uploadLimitBytes() ?>;
 // Переводы строк, живущих в admin.js (ключ — русская строка, как в Lang)
 window.DEENO_I18N = <?= json_encode([
+    'Заголовок' => t('Заголовок'),
+    'Загрузка…' => t('Загрузка…'),
+    'КБ' => t('КБ'),
+    'Копировать URL' => t('Копировать URL'),
+    'Объединить категории?' => t('Объединить категории?'),
+    'Сохранить' => t('Сохранить'),
+    'Ячейка' => t('Ячейка'),
     'значение'                 => t('значение'),
     'Найдена несохранённая копия от %s. Восстановить?' => t('Найдена несохранённая копия от %s. Восстановить?'),
+    'Материал изменился на сервере. Восстановить локальную копию поверх текущей версии?' => t('Материал изменился на сервере. Восстановить локальную копию поверх текущей версии?'),
     'Черновик сохранён локально в %s' => t('Черновик сохранён локально в %s'),
     'Сеть недоступна.'          => t('Сеть недоступна.'),
     'загрузка %s…'              => t('загрузка %s…'),
@@ -185,9 +200,9 @@ window.DEENO_I18N = <?= json_encode([
     'Пароль'                    => t('Пароль'),
     'пусто — не менять'         => t('пусто — не менять'),
 ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) ?>;
-// Индекс джамп-бара: быстрые действия + все посты и страницы
+// Быстрые действия; контент запрашивается при открытии.
 window.DEENO_PALETTE = <?= json_encode($paletteItems ?? [], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
 </script>
-<script src="<?= e($adminBase) ?>assets/admin.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/admin.js') ?>"></script>
+<script src="<?= e(adminAsset('admin.js')) ?>"></script>
 </body>
 </html>

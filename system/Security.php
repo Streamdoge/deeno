@@ -110,16 +110,7 @@ class Security
                 $this->logout();
             }
         }
-        // Сессии, открытые ДО смены пароля, доверия больше не заслуживают:
-        // классический сценарий — «сессию увели, владелец сменил пароль»,
-        // после которого чужой доступ обязан прекратиться, а не жить до
-        // суточного потолка. Отметку ставит UserManager при смене пароля.
-        if (!empty($_SESSION['user'])) {
-            $changed = (int)$this->passwordChangedAt((string)($_SESSION['user']['username'] ?? ''));
-            if ($changed > 0 && $changed > (int)($_SESSION['login_time'] ?? 0)) {
-                $this->logout();
-            }
-        }
+        $this->refreshUser();
         $_SESSION['last_activity'] = time();
     }
 
@@ -129,20 +120,30 @@ class Security
         return $_SESSION['user'] ?? null;
     }
 
-    /**
-     * Когда у пользователя последний раз менялся пароль (unix-время, 0 — не менялся).
-     * Читается напрямую из файла профиля: Security не должен зависеть от
-     * UserManager, а нужен здесь ровно один скалярный признак.
-     */
-    private function passwordChangedAt(string $username): int
+    /** Проверяем права по актуальному профилю, в том числе после ожидания записи. */
+    public function refreshUser(): void
     {
-        $key = strtolower(trim($username));
-        if (!preg_match('/^[a-z0-9_-]{1,64}$/', $key)) {
-            return 0;
-        }
+        if (empty($_SESSION['user'])) return;
+        $key = strtolower((string)($_SESSION['user']['username'] ?? ''));
         $root = defined('ROOT_DIR') ? ROOT_DIR : dirname(__DIR__);
-        [$user] = DataFile::readWithLegacy($root . '/users/' . $key);
-        return is_array($user) ? (int)($user['password_changed_at'] ?? 0) : 0;
+        $user = null;
+        if (preg_match('/^[a-z0-9_-]{1,64}$/', $key)) {
+            [$user] = DataFile::readWithLegacy($root . '/users/' . $key);
+        }
+        if (!$user || empty($user['active']) || !in_array($user['role'] ?? '', ['admin', 'editor', 'author'], true)
+            || (int)($user['password_changed_at'] ?? 0) > (int)($_SESSION['login_time'] ?? 0)
+            || (string)($user['auth_version'] ?? '') !== (string)($_SESSION['auth_version'] ?? '')
+            || (isset($_SESSION['password_hash']) && !hash_equals($_SESSION['password_hash'], hash('sha256', (string)($user['password'] ?? ''))))) {
+            $this->logout();
+            $this->sendRememberCookie('', time() - 3600);
+            unset($_COOKIE[self::REMEMBER_COOKIE]);
+            return;
+        }
+        $_SESSION['user']['role'] = $user['role'];
+        $_SESSION['user']['display_name'] = (string)($user['display_name'] ?? $key);
+        $_SESSION['user_role'] = $user['role'];
+        $_SESSION['password_hash'] = hash('sha256', (string)($user['password'] ?? ''));
+        $_SESSION['auth_version'] = (string)($user['auth_version'] ?? '');
     }
 
     /** Зафиксировать вход: новая сессия, данные пользователя */
@@ -156,13 +157,15 @@ class Security
         ];
         $_SESSION['last_activity'] = time();
         $_SESSION['login_time']    = time();
+        $_SESSION['password_hash'] = hash('sha256', (string)($user['password'] ?? ''));
+        $_SESSION['auth_version'] = (string)($user['auth_version'] ?? '');
         // user_role читает Router для режима обслуживания
         $_SESSION['user_role'] = $_SESSION['user']['role'];
     }
 
     public function logout(): void
     {
-        unset($_SESSION['user'], $_SESSION['user_role'], $_SESSION['csrf'], $_SESSION['login_time']);
+        unset($_SESSION['user'], $_SESSION['user_role'], $_SESSION['csrf'], $_SESSION['login_time'], $_SESSION['password_hash'], $_SESSION['auth_version']);
         session_regenerate_id(true);
     }
 
@@ -205,7 +208,8 @@ class Security
         ];
 
         $root = defined('ROOT_DIR') ? ROOT_DIR : dirname(__DIR__);
-        $ok = DataFile::update($root . '/users/' . $key, function (array $user) use ($token): array {
+        $ok = DataFile::update($root . '/users/' . $key, function (array $user) use ($token): array|false {
+            if (empty($user['active'])) return false;
             $tokens = $this->pruneTokens((array)($user['remember'] ?? []));
             $tokens[] = $token;
             // Держим только последние REMEMBER_MAX устройств: список в профиле
@@ -260,7 +264,8 @@ class Security
         }
         [$selector] = $this->splitRememberCookie($cookie);
         $root = defined('ROOT_DIR') ? ROOT_DIR : dirname(__DIR__);
-        DataFile::update($root . '/users/' . $key, function (array $user) use ($selector): array {
+        DataFile::update($root . '/users/' . $key, function (array $user) use ($selector): array|false {
+            if ($user === []) return false;
             $tokens = $this->pruneTokens((array)($user['remember'] ?? []));
             if ($selector !== '') {
                 $tokens = array_values(array_filter(
@@ -286,23 +291,28 @@ class Security
         if ($cookie === '') {
             return null;
         }
-        $username = $this->rememberTokenOwner($cookie);
-        if ($username === null) {
-            $this->sendRememberCookie('', time() - 3600);
-            return null;
-        }
-        $user = $users->find($username);
-        if ($user === null || empty($user['active'])) {
-            $this->sendRememberCookie('', time() - 3600);
-            return null;
-        }
+        if (!SiteLock::acquire()) return null;
+        try {
+            $username = $this->rememberTokenOwner($cookie);
+            if ($username === null) {
+                $this->sendRememberCookie('', time() - 3600);
+                return null;
+            }
+            $user = $users->find($username);
+            if ($user === null || empty($user['active'])) {
+                $this->sendRememberCookie('', time() - 3600);
+                return null;
+            }
 
-        $this->revokeRememberToken($username, $cookie);
-        $this->loginUser($user);
-        $fresh = $this->issueRememberToken($username);
-        $this->sendRememberCookie($fresh, $fresh !== '' ? time() + self::REMEMBER_TTL : time() - 3600);
+            $this->revokeRememberToken($username, $cookie);
+            $this->loginUser($user);
+            $fresh = $this->issueRememberToken($username);
+            $this->sendRememberCookie($fresh, $fresh !== '' ? time() + self::REMEMBER_TTL : time() - 3600);
 
-        return $user;
+            return $user;
+        } finally {
+            SiteLock::release();
+        }
     }
 
     /** Забыть это устройство: убрать токен из профиля и погасить куку */

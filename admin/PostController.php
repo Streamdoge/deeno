@@ -33,12 +33,19 @@ class PostController
     {
         $meta = [];
         $body = '';
+        $version = '';
         $dir  = $type === 'page' ? $this->cms->pagesDir() : $this->cms->postsDir();
 
         if ($filename !== '') {
             $path = $dir . $filename;
-            if (preg_match('/^[\w\-.]+\.md$/u', $filename) && !str_contains($filename, '..') && is_file($path)) {
-                $parsed = FrontmatterParser::parse((string)file_get_contents($path));
+            if (!preg_match('/^[\w\-.]+\.md$/u', $filename) || str_contains($filename, '..')) {
+                return ['denied' => true];
+            }
+            if (is_file($path)) {
+                $raw = @file_get_contents($path);
+                if ($raw === false) return ['denied' => true];
+                $version = hash('sha256', $raw);
+                $parsed = FrontmatterParser::parse($raw);
                 $meta   = $parsed['meta'];
                 $body   = $parsed['body'];
                 // Author не может открыть чужой материал
@@ -57,8 +64,6 @@ class PostController
                 if ($type === 'page' && ($meta['slug'] ?? '') === '') {
                     $meta['slug'] = basename($filename, '.md');
                 }
-            } else {
-                $filename = '';
             }
         }
 
@@ -66,6 +71,8 @@ class PostController
 
         return [
             'filename'     => $filename,
+            'editVersion'  => $version,
+            'missing'      => $filename !== '' && $version === '',
             'type'         => $type,
             'meta'         => $meta,
             'body'         => $body,
@@ -81,6 +88,16 @@ class PostController
      * Возвращает ['filename' => ...] или ['error' => ...].
      */
     public function save(array $post, array $currentUser): array
+    {
+        if (!SiteLock::acquire()) return ['error' => Lang::t('Не удалось сохранить изменения.')];
+        try {
+            return $this->saveLocked($post, $currentUser);
+        } finally {
+            SiteLock::release();
+        }
+    }
+
+    private function saveLocked(array $post, array $currentUser): array
     {
         $type = ($post['type'] ?? 'post') === 'page' ? 'page' : 'post';
 
@@ -102,6 +119,35 @@ class PostController
             return ['error' => Lang::t('Некорректное имя файла.')];
         }
 
+        if (!$isNew) {
+            $dir = $type === 'page' ? $this->cms->pagesDir() : $this->cms->postsDir();
+            if (!is_file($dir . $filename) || !is_readable($dir . $filename)) {
+                return ['error' => Lang::t('Материал не найден.')];
+            }
+            if (array_key_exists('edit_version', $post)) {
+                $actual = @hash_file('sha256', $dir . $filename);
+                if ($actual === false || !hash_equals($actual, (string)$post['edit_version'])) {
+                    return ['error' => Lang::t('Материал изменился. Проверьте текущую версию перед сохранением.')];
+                }
+            }
+        }
+
+        $template = trim((string)($post['template'] ?? ''));
+        if ($template !== '' && !in_array($template, (new ThemeManager($this->config))->contentTemplates($type), true)) {
+            return ['error' => Lang::t('Выбранный шаблон темы недоступен.')];
+        }
+
+        $keys = [];
+        foreach ((array)($post['cf_key'] ?? []) as $i => $key) {
+            $key = trim((string)$key);
+            $value = trim((string)($post['cf_value'][$i] ?? ''));
+            if ($key === '' && $value === '') continue;
+            if (!preg_match('/^\w+$/', $key) || isset($keys[$key]) || $value === '') {
+                return ['error' => Lang::t('Проверьте ключи и значения кастомных полей.')];
+            }
+            $keys[$key] = true;
+        }
+
         return $type === 'page'
             ? $this->savePage($post, $currentUser, $title, $slug, $filename, $isNew)
             : $this->savePost($post, $currentUser, $title, $slug, $filename, $isNew);
@@ -113,67 +159,21 @@ class PostController
 
     private function savePost(array $post, array $user, string $title, string $slug, string $filename, bool $isNew): array
     {
-        // Статус берётся напрямую из селекта — единственный источник правды.
-        $status  = (string)($post['status'] ?? 'draft');
-        $allowed = ['published', 'draft', 'sticky', 'scheduled', 'unlisted', 'archived'];
-        if (!in_array($status, $allowed, true)) $status = 'draft';
-
-        $date = trim((string)($post['date'] ?? ''));
-        if ($date === '' || strtotime($date) === false) {
-            $date = date('Y-m-d');
+        $meta = PostForm::metadata('post', $post, $user, $title, $slug);
+        $date = $meta['date'];
+        if ($meta['status'] === 'scheduled' && strtotime((string)$meta['scheduled_date']) === false) {
+            return ['error' => Lang::t('Укажите корректную дату отложенной публикации.')];
         }
 
-        // Author пишет только под своим именем; чужой пост ему не отдаст editorData
-        $role   = (string)($user['role'] ?? 'author');
-        $author = $role === 'author'
-            ? (string)($user['username'] ?? '')
-            : (string)($post['author'] ?? ($user['username'] ?? ''));
-
-        $meta = [
-            'title'          => $title,
-            'slug'           => $slug,
-            'date'           => $date,
-            'date_modified'  => date('Y-m-d'),
-            'author'         => $author,
-            'status'         => $status,
-            'scheduled_date' => $status === 'scheduled' ? trim((string)($post['scheduled_date'] ?? '')) : '',
-            'category'       => Slugger::make((string)($post['category'] ?? '')),
-            'tags'           => $this->parseTags((string)($post['tags'] ?? '')),
-            'related'        => $this->parseRelated((string)($post['related'] ?? ''), $slug),
-            'cover'          => trim((string)($post['cover'] ?? '')),
-            'excerpt'        => trim((string)($post['excerpt'] ?? '')),
-            'template'       => trim((string)($post['template'] ?? '')),
-            'position'       => (int)($post['position'] ?? 0) ?: '',
-            'icon'           => trim((string)($post['icon'] ?? '')),
-        ] + $this->seoMeta($post) + [
-            'custom_fields'  => $this->parseCustomFields($post),
-        ];
-
-        // Санитизация HTML (раздел 14 ТЗ): контент не-админов рендерится
-        // в safe mode Parsedown — сырой HTML/скрипты экранируются
-        if ($role !== 'admin') {
-            $meta['safe_html'] = true;
+        $fresh = new ContentManager($this->config);
+        $category = $meta['category'] !== '' ? $meta['category'] : Post::DEFAULT_CATEGORY;
+        if ($fresh->postAddressTaken($category, $slug, $filename)
+            || ContentManager::reservedSegment($category, $this->config, true)
+            || $fresh->page($category) !== null) {
+            return ['error' => Lang::t('Этот адрес уже занят или зарезервирован.')];
         }
 
-        // Отложенный пост с прошедшей датой — сразу published (актуализация в файле)
-        if ($status === 'scheduled') {
-            $ts = strtotime((string)$meta['scheduled_date']);
-            if ($ts === false) {
-                return ['error' => Lang::t('Укажите корректную дату отложенной публикации.')];
-            }
-            if ($ts <= time()) {
-                $meta['status'] = 'published';
-                $meta['scheduled_date'] = '';
-            }
-        }
-
-        // Смена slug/категории у опубликованного поста → 301-редирект
-        if (!$isNew) {
-            $old = $this->loadOldMeta($this->cms->postsDir() . $filename);
-            if ($old !== null && ($old['slug'] ?? '') !== '') {
-                $this->addRedirect((string)($old['category'] ?? ''), (string)$old['slug'], $meta['category'], $slug);
-            }
-        }
+        $old = $isNew ? null : $this->loadOldMeta($this->cms->postsDir() . $filename);
 
         $body    = str_replace("\r\n", "\n", (string)($post['content'] ?? ''));
         $content = FrontmatterSerializer::serialize($meta, $body);
@@ -182,13 +182,20 @@ class PostController
             $filename = $this->uniqueFilename($date, $slug);
         } else {
             // Снимок предыдущего состояния — до того, как файл будет перезаписан
-            $this->revisions->snapshot('post', $filename, (string)($user['username'] ?? ''));
+            if (!$this->revisions->snapshotRequired('post', $filename, (string)($user['username'] ?? ''))) {
+                return ['error' => Lang::t('Не удалось сохранить историю материала.')];
+            }
         }
 
-        if (@file_put_contents($this->cms->postsDir() . $filename, $content, LOCK_EX) === false) {
+        if (!DataFile::writeText($this->cms->postsDir() . $filename, $content)) {
             return ['error' => Lang::t('Не удалось записать файл поста (права на /content/posts/?).')];
         }
 
+        if ($old !== null && ($old['slug'] ?? '') !== '') {
+            $this->addRedirect((string)($old['category'] ?? ''), (string)$old['slug'], $meta['category'], $slug);
+        }
+
+        if (!$isNew) $this->revisions->prune('post', $filename);
         Hooks::run('post.saved', ['file' => $filename, 'meta' => $meta, 'new' => $isNew, 'type' => 'post']);
 
         return ['filename' => $filename];
@@ -200,25 +207,10 @@ class PostController
 
     private function savePage(array $post, array $user, string $title, string $slug, string $filename, bool $isNew): array
     {
-        // Статус страницы — из селекта (у страниц только draft/published).
-        $status = (string)($post['status'] ?? 'draft');
-        if (!in_array($status, ['published', 'draft'], true)) $status = 'draft';
-
-        $meta = [
-            'title'         => $title,
-            'slug'          => $slug,
-            'date'          => trim((string)($post['date'] ?? '')) ?: date('Y-m-d'),
-            'date_modified' => date('Y-m-d'),
-            'author'        => (string)($post['author'] ?? ($user['username'] ?? '')),
-            'status'        => $status,
-            'template'      => trim((string)($post['template'] ?? '')),
-            'position'      => (int)($post['position'] ?? 0) ?: '',
-            'icon'          => trim((string)($post['icon'] ?? '')),
-            // show_in_menu по умолчанию true — пишем только явное false (bool)
-            'show_in_menu'  => empty($post['show_in_menu']) ? false : '',
-        ] + $this->seoMeta($post) + [
-            'custom_fields' => $this->parseCustomFields($post),
-        ];
+        $meta = PostForm::metadata('page', $post, $user, $title, $slug);
+        if (!$isNew && $filename === ($this->config['homepage'] ?? '') . '.md' && $meta['status'] !== 'published') {
+            return ['error' => Lang::t('Сначала назначьте другую главную страницу или ленту в настройках.')];
+        }
 
         $newFilename = $slug . '.md';
         $pagesDir    = $this->cms->pagesDir();
@@ -226,8 +218,18 @@ class PostController
             @mkdir($pagesDir, 0755, true);
         }
 
-        if ($isNew && is_file($pagesDir . $newFilename)) {
-            return ['error' => sprintf(t('Страница со slug «%s» уже существует.'), $slug)];
+        if (($isNew || $filename !== $newFilename) && is_file($pagesDir . $newFilename)) {
+            return ['error' => sprintf(Lang::t('Страница со slug «%s» уже существует.'), $slug)];
+        }
+        if ($isNew || $filename !== $newFilename) {
+            $categories = new CategoryManager();
+            $fresh = new ContentManager($this->config);
+            if (ContentManager::reservedSegment($slug, $this->config) || $categories->exists($slug)
+                || in_array($slug, array_map(fn(Post $p) => $p->category !== '' ? $p->category : Post::DEFAULT_CATEGORY, $fresh->posts(0, ['status' => 'all'])), true)
+                || (preg_match('/^\d{4}$/', $slug) && $fresh->posts(0, ['year' => (int)$slug]) !== [])
+                || $this->revisions->all('page', $newFilename) !== []) {
+                return ['error' => Lang::t('Этот адрес уже занят или зарезервирован.')];
+            }
         }
 
         $body    = str_replace("\r\n", "\n", (string)($post['content'] ?? ''));
@@ -235,22 +237,51 @@ class PostController
 
         // Снимок предыдущего состояния — пока старый файл ещё на месте
         if (!$isNew) {
-            $this->revisions->snapshot('page', $filename, (string)($user['username'] ?? ''));
+            if (!$this->revisions->snapshotRequired('page', $filename, (string)($user['username'] ?? ''))) {
+                return ['error' => Lang::t('Не удалось сохранить историю материала.')];
+            }
         }
 
-        if (@file_put_contents($pagesDir . $newFilename, $content, LOCK_EX) === false) {
+        if (!DataFile::writeText($pagesDir . $newFilename, $content)) {
             return ['error' => Lang::t('Не удалось записать файл страницы (права на /content/pages/?).')];
         }
 
         // Смена slug: имя файла страницы = URL, старый файл удаляем + 301
         if (!$isNew && $filename !== $newFilename) {
             $oldSlug = basename($filename, '.md');
-            @unlink($pagesDir . $filename);
+            $hasHistory = $this->revisions->all('page', $filename) !== [];
+            if ($hasHistory && !$this->revisions->rename('page', $filename, $newFilename)) {
+                @unlink($pagesDir . $newFilename);
+                return ['error' => Lang::t('Не удалось сохранить историю материала.')];
+            }
+            $wasHome = ($this->config['homepage'] ?? '') === $oldSlug;
+            if ($wasHome) {
+                $root = defined('ROOT_DIR') ? ROOT_DIR : dirname(__DIR__);
+                if (!DataFile::update($root . '/config', function (array $config) use ($oldSlug, $slug): array {
+                    if (($config['homepage'] ?? '') === $oldSlug) $config['homepage'] = $slug;
+                    return $config;
+                })) {
+                    if ($hasHistory) $this->revisions->rename('page', $newFilename, $filename);
+                    @unlink($pagesDir . $newFilename);
+                    return ['error' => Lang::t('Не удалось сохранить изменения.')];
+                }
+            }
+            if (!@unlink($pagesDir . $filename)) {
+                if ($wasHome) {
+                    DataFile::update($root . '/config', function (array $config) use ($oldSlug, $slug): array {
+                        if (($config['homepage'] ?? '') === $slug) $config['homepage'] = $oldSlug;
+                        return $config;
+                    });
+                }
+                if ($hasHistory) $this->revisions->rename('page', $newFilename, $filename);
+                @unlink($pagesDir . $newFilename);
+                return ['error' => Lang::t('Не удалось сохранить изменения.')];
+            }
+
             (new RedirectManager())->add('/' . $oldSlug . '/', '/' . $slug . '/');
-            // История привязана к имени файла — переезжает вместе со страницей
-            $this->revisions->rename('page', $filename, $newFilename);
         }
 
+        if (!$isNew) $this->revisions->prune('page', $newFilename);
         Hooks::run('post.saved', ['file' => $newFilename, 'meta' => $meta, 'new' => $isNew, 'type' => 'page']);
 
         return ['filename' => $newFilename];
@@ -266,6 +297,16 @@ class PostController
      * Возвращает ['filename' => ...] или ['error' => ...].
      */
     public function restore(string $type, string $filename, string $id, array $user, bool $forceDraft = false): array
+    {
+        if (!SiteLock::acquire()) return ['error' => Lang::t('Не удалось сохранить изменения.')];
+        try {
+            return $this->restoreLocked($type, $filename, $id, $user, $forceDraft);
+        } finally {
+            SiteLock::release();
+        }
+    }
+
+    private function restoreLocked(string $type, string $filename, string $id, array $user, bool $forceDraft): array
     {
         $type = $type === 'page' ? 'page' : 'post';
 
@@ -284,31 +325,28 @@ class PostController
             return ['error' => Lang::t('Версия не найдена.')];
         }
 
-        $meta = $parsed['meta'];
-        $old  = $this->loadOldMeta($path) ?? [];
+        $meta = $this->restorationMeta($type, $filename, $parsed['meta'], $user, $forceDraft);
+        $old = $this->loadOldMeta($path);
+        if ($old === null) return ['error' => Lang::t('Не удалось сохранить изменения.')];
 
-        // Имя файла страницы задаёт её URL — восстановление адрес не меняет
-        if ($type === 'page') {
-            $meta['slug'] = basename($filename, '.md');
+        $category = (string)($meta['category'] ?? '');
+        if ($type === 'post' && ((new ContentManager($this->config))->postAddressTaken(
+            (string)($meta['category'] ?? ''), (string)($meta['slug'] ?? ''), $filename
+        ) || ContentManager::reservedSegment($category !== '' ? $category : Post::DEFAULT_CATEGORY, $this->config, true))) {
+            return ['error' => Lang::t('Этот адрес уже занят или зарезервирован.')];
         }
-        $meta['date_modified'] = date('Y-m-d');
-
-        // Демо-режим: версия могла быть опубликованной — на витрину не пускаем
-        if ($forceDraft) {
-            $meta['status']         = 'draft';
-            $meta['scheduled_date'] = '';
-        }
-
-        // Author правит только под своим именем (чужой материал ему не отдадут)
-        if (($user['role'] ?? '') === 'author') {
-            $meta['author'] = (string)($user['username'] ?? '');
+        if ($type === 'page' && $filename === ($this->config['homepage'] ?? '') . '.md'
+            && ($meta['status'] ?? 'published') !== 'published') {
+            return ['error' => Lang::t('Сначала назначьте другую главную страницу или ленту в настройках.')];
         }
 
         // Текущее состояние — в историю, иначе откат затрёт его безвозвратно
-        $this->revisions->snapshot($type, $filename, (string)($user['username'] ?? ''));
+        if (!$this->revisions->snapshotRequired($type, $filename, (string)($user['username'] ?? ''))) {
+            return ['error' => Lang::t('Не удалось сохранить историю материала.')];
+        }
 
         $content = FrontmatterSerializer::serialize($meta, $parsed['body']);
-        if (@file_put_contents($path, $content, LOCK_EX) === false) {
+        if (!DataFile::writeText($path, $content)) {
             return ['error' => Lang::t('Не удалось записать файл.')];
         }
 
@@ -319,71 +357,34 @@ class PostController
                 (string)($meta['category'] ?? ''), (string)$meta['slug']);
         }
 
+        $this->revisions->prune($type, $filename);
         Hooks::run('post.saved', ['file' => $filename, 'meta' => $meta, 'new' => false, 'type' => $type, 'restored' => $id]);
 
         return ['filename' => $filename];
     }
 
-    // ----------------------------------------------------------------
-
-    /** Общие SEO-поля формы */
-    private function seoMeta(array $post): array
+    /** Метаданные, которые фактически будут записаны при восстановлении. */
+    public function restorationMeta(string $type, string $filename, array $meta, array $user, bool $forceDraft = false): array
     {
-        return [
-            'seo_title'       => trim((string)($post['seo_title'] ?? '')),
-            'seo_description' => trim((string)($post['seo_description'] ?? '')),
-            'seo_noindex'     => !empty($post['seo_noindex']) ? true : '',
-            'canonical'       => trim((string)($post['canonical'] ?? '')),
-            'og_title'        => trim((string)($post['og_title'] ?? '')),
-            'og_image'        => trim((string)($post['og_image'] ?? '')),
-            'og_description'  => trim((string)($post['og_description'] ?? '')),
-        ];
+        if ($type === 'page') $meta['slug'] = basename($filename, '.md');
+        $meta['date_modified'] = date('Y-m-d');
+        if ($forceDraft) {
+            $meta['status'] = 'draft';
+            $meta['scheduled_date'] = '';
+        }
+        if (($user['role'] ?? '') === 'author') $meta['author'] = (string)($user['username'] ?? '');
+        if (($user['role'] ?? '') !== 'admin') $meta['safe_html'] = true;
+        return $meta;
     }
+
+    // ----------------------------------------------------------------
 
     /** Метаданные существующего файла (для сравнения slug/категории) */
     private function loadOldMeta(string $path): ?array
     {
         if (!is_file($path)) return null;
-        return FrontmatterParser::parse((string)file_get_contents($path))['meta'];
-    }
-
-    /**
-     * Слаги «См. также» из строки формы. Приводим тем же Slugger, что и адреса,
-     * убираем дубли и сам материал: ссылка поста на себя — единственный способ
-     * получить бесконечную карусель «читайте также».
-     *
-     * @return string[]
-     */
-    private function parseRelated(string $raw, string $selfSlug): array
-    {
-        $slugs = array_map('trim', explode(',', $raw));
-        $slugs = array_filter($slugs, fn($s) => $s !== '');
-        $slugs = array_map(fn($s) => Slugger::make($s), $slugs);
-        $slugs = array_filter($slugs, fn($s) => $s !== '' && $s !== $selfSlug);
-        return array_values(array_unique($slugs));
-    }
-
-    private function parseTags(string $raw): array
-    {
-        $tags = array_map('trim', explode(',', $raw));
-        $tags = array_filter($tags, fn($t) => $t !== '');
-        $tags = array_map(fn($t) => mb_strtolower($t, 'UTF-8'), $tags);
-        return array_values(array_unique($tags));
-    }
-
-    /** Пары key/value из полей cf_key[] / cf_value[] */
-    private function parseCustomFields(array $post): array
-    {
-        $keys   = (array)($post['cf_key'] ?? []);
-        $values = (array)($post['cf_value'] ?? []);
-        $fields = [];
-        foreach ($keys as $i => $key) {
-            $key = trim((string)$key);
-            $val = trim((string)($values[$i] ?? ''));
-            if ($key === '' || $val === '' || !preg_match('/^\w+$/', $key)) continue;
-            $fields[$key] = $val;
-        }
-        return $fields;
+        $raw = @file_get_contents($path);
+        return $raw === false ? null : FrontmatterParser::parse($raw)['meta'];
     }
 
     /** Имя файла YYYY-MM-DD-slug.md; при коллизии — суффикс -2, -3… */

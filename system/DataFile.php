@@ -38,13 +38,24 @@ class DataFile
      */
     public static function write(string $path, array $data): bool
     {
-        $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        if ($json === false) {
-            return false;   // не портим существующий файл ради нечитаемых данных
-        }
+        $text = self::encode($data);
+        return $text !== null && self::writeText($path, $text);
+    }
 
+    /** Представление данных для записи или создания резервной копии. */
+    public static function encode(array $data, bool $guard = true): ?string
+    {
+        $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($json === false) return null;
+        return ($guard ? self::GUARD : '') . $json;
+    }
+
+    /** Атомарная запись содержимого, в том числе Markdown. */
+    public static function writeText(string $path, string $text): bool
+    {
+        if (is_file($path) && !is_writable($path)) return false;
         $tmp = $path . '.' . bin2hex(random_bytes(4)) . '.tmp';
-        if (@file_put_contents($tmp, self::GUARD . $json, LOCK_EX) === false) {
+        if (@file_put_contents($tmp, $text, LOCK_EX) !== strlen($text)) {
             @unlink($tmp);
             return false;
         }
@@ -55,7 +66,10 @@ class DataFile
         if (is_file($path)) {
             $perms = @fileperms($path);
             if ($perms !== false) {
-                @chmod($tmp, $perms & 0777);
+                if (!@chmod($tmp, $perms & 0777)) {
+                    @unlink($tmp);
+                    return false;
+                }
             }
         }
 
@@ -80,12 +94,15 @@ class DataFile
     public static function update(string $basePath, callable $mutator): bool
     {
         $lock = @fopen($basePath . '.lock', 'c');
-        if ($lock !== false) {
-            @flock($lock, LOCK_EX);
+        if ($lock === false) return false;
+        if (!@flock($lock, LOCK_EX)) {
+            fclose($lock);
+            return false;
         }
 
         try {
-            [$data] = self::readWithLegacy($basePath);
+            [$data, $path] = self::readWithLegacy($basePath);
+            if ($path !== null && $data === null) return false;
             $new    = $mutator(is_array($data) ? $data : []);
             if (!is_array($new)) {
                 return false;

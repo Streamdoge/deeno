@@ -33,7 +33,7 @@
         <a href="<?= htmlspecialchars($site->url . '/' . $p->slug . '/', ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($p->title, ENT_QUOTES, 'UTF-8') ?></a>
       <?php endforeach; ?>
       <form class="masthead__search" method="get" action="<?= htmlspecialchars($site->url . '/search/', ENT_QUOTES, 'UTF-8') ?>">
-        <input type="search" name="q" placeholder="Поиск…"
+        <input type="search" name="q" placeholder="<?= $site->language === 'en' ? 'Search…' : 'Поиск…' ?>"
                value="<?= htmlspecialchars((string)($searchQuery ?? ''), ENT_QUOTES, 'UTF-8') ?>">
       </form>
     </div>
