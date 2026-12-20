@@ -26,9 +26,12 @@ $lcPath = function (array $p): string {
     $m = array_fill(0, $n, 0.0);
     $m[0] = $sl[0];
     $m[$n - 1] = $sl[$n - 2];
+    $previousSlope = $sl[0];
     for ($i = 1; $i < $n - 1; $i++) {
-        $m[$i] = ($sl[$i - 1] == 0.0 || $sl[$i] == 0.0 || ($sl[$i - 1] > 0) !== ($sl[$i] > 0))
-            ? 0.0 : ($sl[$i - 1] + $sl[$i]) / 2;
+        $currentSlope = $sl[$i];
+        $m[$i] = ($previousSlope == 0.0 || $currentSlope == 0.0 || ($previousSlope > 0) !== ($currentSlope > 0))
+            ? 0.0 : ($previousSlope + $currentSlope) / 2;
+        $previousSlope = $currentSlope;
     }
     for ($i = 0; $i < $n - 1; $i++) {
         if ($sl[$i] == 0.0) {

@@ -37,6 +37,9 @@ test('public navigation, search, unpublished content', async ({ page }) => {
 
 test('admin navigation, keyboard palette and 200% equivalent reflow', async ({ page }) => {
   await login(page);
+  const chart = page.locator('.linechart__line').first();
+  await expect(chart).toHaveAttribute('d', /^M[\d., ]+C/);
+  expect(await chart.getAttribute('d')).not.toMatch(/NaN|Infinity|INF/);
   const trigger = page.locator('#jump-trigger');
   await trigger.focus();
   await page.keyboard.press('Control+k');
