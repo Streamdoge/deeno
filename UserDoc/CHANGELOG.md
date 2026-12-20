@@ -13,6 +13,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - **Trash.** Restore deleted posts and pages with their revision history for 30 days.
   Administrators can permanently delete a trashed item. Scheduled maintenance removes
   expired items, and backups include both trash and saved working versions.
+- Warn administrators if legacy ZIP backup files remain under the website directory; new backups require a private directory outside the site root.
 
 - **"Structure" — the site as a tree, with drag to arrange.** A new admin section shows
   all sections and their articles at once: drag to reorder inside a section or to move

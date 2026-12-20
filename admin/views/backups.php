@@ -28,6 +28,10 @@ $scheduleLabels = [
   <div class="alert alert--danger" data-toast><?= e(t('Не удалось создать бэкап:')) ?> <?= e($backupErr) ?></div>
 <?php endif; ?>
 
+<?php if (!empty($legacyArchives)): ?>
+  <div class="alert alert--danger"><?= e(t('ZIP-архивы в /backups/ могут быть доступны по прямым ссылкам. Перенесите их в каталог вне веб-корня.')) ?></div>
+<?php endif; ?>
+
 <div class="filters">
   <form method="post" action="<?= e($adminBase) ?>backups/create/">
     <?= $security->csrfField() ?>

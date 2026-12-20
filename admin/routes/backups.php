@@ -85,6 +85,7 @@ if ($action === 'backups') {
         'backupsList'   => $backups->all(),
         'backupsDir'    => $backups->dir(),
         'backupsSafe'   => $backups->isOutsideWebRoot(),
+        'legacyArchives' => $backups->hasLegacyArchives(),
         'backupOk'      => isset($_GET['backup_ok']),
         'backupDeleted' => isset($_GET['backup_deleted']),
         'backupErr'     => (string)($_GET['backup_err'] ?? $backups->lastError()),

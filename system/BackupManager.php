@@ -45,6 +45,12 @@ class BackupManager
         return $this->backupsDir;
     }
 
+    /** Legacy ZIP files in the website directory may be served by a front-end web server. */
+    public function hasLegacyArchives(): bool
+    {
+        return (glob($this->legacyDir . '*.zip') ?: []) !== [];
+    }
+
     /** Хранилище вне сайта? (в админке подсказываем, что так безопаснее) */
     public function isOutsideWebRoot(): bool
     {

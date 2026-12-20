@@ -58,6 +58,8 @@ Then open the admin panel once. deeno compares the data version stored in
 you'll see a toast when it does. Nothing else is required; the release notes
 will say so explicitly if a release ever needs a manual step.
 
+Before updating, move old ZIP archives from the web-visible `/backups/` directory to a private directory outside all website document roots. Configure `backups_dir` to that private directory. Some shared hosting front-end servers can serve ZIP files even when Apache denies the directory.
+
 Before updating, use **Backups → Create backup**, download the verified full snapshot, and retain an off-site copy. To recover, restore the complete snapshot into an empty test directory, verify its manifest and check the site before switching traffic. See [Backups and restore](UserDoc/USER-GUIDE.md#backups).
 
 ## Screenshots

@@ -908,6 +908,8 @@ check "обслуживание: админ проходит → 200"   200 -b "
 
 
 echo "Планировщик бэкапов:"
+curl -s -b "$JAR" "$BASE/admin/backups/" > "$TMP/backup-legacy-warning.html"
+if grep -q "ZIP-архивы в /backups/ могут быть доступны" "$TMP/backup-legacy-warning.html"; then PASS=$((PASS+1)); printf '  ✓ предупреждение о старых ZIP в веб-корне\n'; else FAIL=$((FAIL+1)); printf '  ✗ предупреждение о старых ZIP отсутствует\n'; fi
 check "расписание без CSRF → 403"  403 -b "$JAR" -X POST "$BASE/admin/backups/schedule/"
 CSRF_B="$(curl -s -b "$JAR" "$BASE/admin/backups/" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//; s/"//')"
 cfgValue() { php -r '$c = json_decode(preg_replace("/^<\?php.*?\?>/s", "", file_get_contents($argv[1])), true); echo (string)($c[$argv[2]] ?? "");' "$TMP/config.php" "$1"; }

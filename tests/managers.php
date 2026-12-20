@@ -733,8 +733,10 @@ if (class_exists('ZipArchive')) {
 
     // Архивы, созданные до переезда, остаются видимыми и скачиваемыми
     @mkdir(ROOT_DIR . '/backups', 0755, true);
+    ok(!$bk->hasLegacyArchives(), 'пока старых архивов в веб-корне нет');
     $old = 'backup-2020-01-02-030405.zip';
     file_put_contents(ROOT_DIR . '/backups/' . $old, 'legacy-zip');
+    ok($bk->hasLegacyArchives(), 'наличие старого ZIP в веб-корне обнаруживается');
     $names = array_column((new BackupManager(['backups_dir' => $extBackups]))->all(), 'name');
     ok(in_array($old, $names, true), 'старый архив из /backups/ виден в списке');
     ok((new BackupManager(['backups_dir' => $extBackups]))->path($old) !== null,

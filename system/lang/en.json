@@ -579,5 +579,6 @@
   "Материал удалён окончательно.": "Item permanently deleted.",
   "Пост удалён окончательно": "Post permanently deleted",
   "Страница удалена окончательно": "Page permanently deleted",
-  "Доступ по ссылке": "Link access"
+  "Доступ по ссылке": "Link access",
+  "ZIP-архивы в /backups/ могут быть доступны по прямым ссылкам. Перенесите их в каталог вне веб-корня.": "ZIP archives in /backups/ may be accessible via direct links. Move them to a directory outside the web root."
 }

@@ -420,10 +420,9 @@ server (and your computer after downloading).
 keeps them **outside the site folder** — in your hosting account's home directory
 (`~/deeno-backups-xxxxxxxx/`), where the web server can't reach them. The exact path is
 shown above the list on the Backups page. If that isn't possible (no writable directory
-above the site), deeno falls back to `/backups/` inside the site and says so on the same
-line; verify that direct HTTP access is denied before using this fallback. You can
-also set the location yourself with `"backups_dir": "/absolute/path"` in `config.php`.
-Archives created before this change stay visible and downloadable.
+above the site), creating a new backup is refused. You can set the location yourself with `"backups_dir": "/absolute/path"` in `config.php`. Choose a directory outside all website document roots.
+
+Move legacy ZIP archives out of the web-visible `/backups/` directory. They can otherwise be downloaded directly on some shared hosting configurations, even with Apache access restrictions. The Backups page warns when legacy ZIP files remain. Existing archives remain visible and downloadable through the admin until moved.
 
 ### Backups on a schedule
 
