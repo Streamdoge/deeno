@@ -33,15 +33,20 @@ class Router
 
     public function dispatch(): void
     {
+        $uri = $this->getUri();
+        $segments = $this->parseSegments($uri);
+        // HTML должен проходить через CMS для актуального контента и учёта просмотров.
+        // Внутренний файловый кэш продолжает работать.
+        if ($this->cspApplies($segments)) {
+            header('Cache-Control: no-store, private');
+        }
+
         // Режим обслуживания: гостю — 503 и exit внутри handleMaintenance;
         // вошедшему админу метод просто возвращается, и обработка продолжается
         // как обычно (иначе у админа был бы пустой экран и лок-аут из настроек).
         if (!empty($this->config['maintenance_mode'])) {
             $this->handleMaintenance();
         }
-
-        $uri = $this->getUri();
-        $segments = $this->parseSegments($uri);
 
         if ($this->servePageCache($uri, $segments)) {
             return;
