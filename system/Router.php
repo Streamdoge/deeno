@@ -241,6 +241,10 @@ class Router
         }
 
         // 3b. Предпросмотр черновика по секретной ссылке (GET)
+        if ($segments[0] === 'preview' && $count === 2 && $segments[1] === 'shared' && isset($_GET['type'])) {
+            $this->handleSharedPreview();
+            return;
+        }
         if ($segments[0] === 'preview' && $count === 2) {
             $this->handlePreview($segments[1]);
             return;
@@ -752,6 +756,29 @@ class Router
      * Предпросмотр поста любого статуса: /preview/<имя-файла-без-.md>/?token=...
      * Токен — HMAC от имени файла, ссылку выдаёт редактор в админке.
      */
+    private function handleSharedPreview(): void
+    {
+        header('X-Robots-Tag: noindex, nofollow');
+        header('Cache-Control: no-store, private');
+        header('Referrer-Policy: no-referrer');
+        $type = $_GET['type'] ?? '';
+        $file = $_GET['file'] ?? '';
+        $token = $_GET['token'] ?? '';
+        $raw = is_string($type) && is_string($file) && is_string($token)
+            ? MaterialDraft::shared($type, $file, $token) : null;
+        if ($raw === null) {
+            http_response_code(404);
+            $this->theme->render('404', ['site' => $this->siteObject()] + $this->commonVars(['noindex' => true, 'title' => '404']));
+            return;
+        }
+        $parsed = FrontmatterParser::parse($raw);
+        $dir = $type === 'page' ? $this->cms->pagesDir() : $this->cms->postsDir();
+        $post = $this->cms->makePost($parsed['meta'], $parsed['body'], $dir . $file);
+        $extra = ['isPreview' => true, 'editUrl' => ''];
+        if ($type === 'page') $this->renderPage($post, $extra);
+        else $this->renderPost($post, $extra);
+    }
+
     private function handlePreview(string $base): void
     {
         $token   = (string)($_GET['token'] ?? '');

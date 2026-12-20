@@ -10,10 +10,8 @@ defined('FFC_ADMIN') or exit;
 $statuses = statusLabels();
 ?>
 
-<?php if (!empty($historyError)): ?>
-  <div class="alert alert--danger"><?= e(t('Материал удалён, но историю версий удалить не удалось.')) ?></div>
-<?php elseif ($deleted): ?>
-  <div class="alert alert--success" data-toast><?= e(t('Пост удалён.')) ?></div>
+<?php if ($deleted): ?>
+  <div class="alert alert--success" data-toast><?= e(t('Пост перемещён в корзину.')) ?></div>
 <?php elseif (!empty($archived)): ?>
   <div class="alert alert--success" data-toast><?= e(t('Пост убран в архив.')) ?></div>
 <?php elseif (!empty($unarchived)): ?>
@@ -29,6 +27,7 @@ $statuses = statusLabels();
     <?php foreach ($statuses as $s => $label): ?>
       <option value="<?= e($s) ?>" <?= $fStatus === $s ? 'selected' : '' ?>><?= e($label) ?></option>
     <?php endforeach; ?>
+    <option value="working" <?= ($fStatus ?? '') === 'working' ? 'selected' : '' ?>><?= e(t('На доработку')) ?></option>
   </select>
   <select name="category">
     <option value=""><?= e(t('Все категории')) ?></option>
@@ -65,7 +64,7 @@ $statuses = statusLabels();
           <td><?= e($p->author) ?></td>
           <td><?= $p->category !== '' ? e($p->category) : e(t('Без категории')) ?></td>
           <td class="muted"><?= e(implode(', ', $p->tags)) ?></td>
-          <td><span class="badge badge--<?= e($p->status) ?>"><?= e(statusLabel($p->status)) ?></span></td>
+          <td><span class="badge badge--<?= e($p->status) ?>"><?= e(statusLabel($p->status)) ?></span><?php if (isset(MaterialDraft::read('post', basename($p->filePath))['draft'])): ?> <span class="badge badge--draft"><?= e(t('На доработку')) ?></span><?php endif; ?></td>
           <td class="muted"><?= e($p->date()) ?></td>
           <td class="table__actions">
             <a class="btn btn--small btn--secondary" aria-label="<?= e(t('Редактировать')) ?>"
@@ -111,7 +110,7 @@ $statuses = statusLabels();
 <div class="modal" id="delete-modal" hidden>
   <div class="modal__box">
     <h3 class="modal__title"><?= e(t('Удалить пост?')) ?></h3>
-    <p class="modal__text">«<span id="delete-title"></span>» <?= e(t('будет удалён безвозвратно вместе с историей версий.')) ?></p>
+    <p class="modal__text">«<span id="delete-title"></span>» <?= e(t('будет перемещён в корзину на 30 дней.')) ?></p>
     <form method="post" action="<?= e($adminBase) ?>posts/delete/">
       <?= $security->csrfField() ?>
       <input type="hidden" name="file" id="delete-file" value="">

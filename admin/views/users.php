@@ -7,7 +7,7 @@ defined('FFC_ADMIN') or exit;
 ?>
 
 <?php if ($saved): ?>
-  <div class="alert alert--success" data-toast><?= e(t('Сохранено.')) ?></div>
+  <div class="alert alert--success" data-toast><?= e(t('Сохранено')) ?></div>
 <?php elseif ($deleted): ?>
   <div class="alert alert--success" data-toast><?= e(t('Пользователь удалён.')) ?></div>
 <?php elseif ($usersErr !== ''): ?>

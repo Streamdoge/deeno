@@ -486,7 +486,7 @@ function dnLookup(modal, input, kind, render, extra) {
     function snapshot() {
       var values = {};
       Array.prototype.forEach.call(form.elements, function (el) {
-        if (!el.name || ['csrf', 'file', 'type', 'author', 'draft_receipt', 'edit_version'].indexOf(el.name) !== -1 ||
+        if (!el.name || ['csrf', 'file', 'type', 'author', 'draft_receipt', 'edit_version', 'work_version', 'rebase_work'].indexOf(el.name) !== -1 ||
             ['button', 'submit', 'file'].indexOf(el.type) !== -1) return;
         if (!values[el.name]) values[el.name] = [];
         var value = el.type === 'checkbox' ? el.checked : el.value;
@@ -535,7 +535,8 @@ function dnLookup(modal, input, kind, render, extra) {
     var restored = false;
     var failedSubmission = pending && saved && confirmed === pending.receipt && saved.receipt === confirmed
       && new URLSearchParams(location.search).has('msg');
-    var changedOnServer = saved && saved.version !== form.elements.edit_version.value;
+    var serverVersion = form.elements.edit_version.value + ':' + (form.elements.work_version ? form.elements.work_version.value : '');
+    var changedOnServer = saved && saved.version !== serverVersion;
     var restoreMessage = changedOnServer
       ? dnT('Материал изменился на сервере. Восстановить локальную копию поверх текущей версии?')
       : saved ? dnTf('Найдена несохранённая копия от %s. Восстановить?', saved.time) : '';
@@ -564,7 +565,7 @@ function dnLookup(modal, input, kind, render, extra) {
       var values = snapshot();
       var serialized = JSON.stringify(values);
       if (!force && serialized === lastSnapshot) return;
-      var draft = JSON.stringify({values: values, receipt: receipt, version: needsConflictConfirmation ? saved.version : form.elements.edit_version.value,
+      var draft = JSON.stringify({values: values, receipt: receipt, version: needsConflictConfirmation ? saved.version : serverVersion,
         timestamp: Date.now(), time: new Date().toLocaleTimeString()});
       var stored = false;
       [sessionStorage, localStorage].forEach(function (storage) {
@@ -2108,4 +2109,28 @@ function dnLookup(modal, input, kind, render, extra) {
   window.dnCroppable = function (file) {
     return /^image\/(jpeg|png|webp)$/.test(file.type || '');
   };
+})();
+
+// Countdown in the trash table, based on the server's remaining time.
+(function () {
+  var cells = document.querySelectorAll('[data-trash-remaining]');
+  if (!cells.length) return;
+  var started = performance.now();
+  function update() {
+    var elapsed = Math.floor((performance.now() - started) / 1000);
+    cells.forEach(function (cell) {
+      var remaining = Math.max(0, Number(cell.dataset.trashRemaining) - elapsed);
+      var days = Math.floor(remaining / 86400);
+      var hours = Math.floor((remaining % 86400) / 3600);
+      var text = remaining > 0 && remaining < 3600 ? '< 1 ' + dnT('ч.')
+        : (days > 0 ? days + ' ' + dnT('дн.') + ' ' : '') + hours + ' ' + dnT('ч.');
+      if (cell.textContent !== text) cell.textContent = text;
+      if (remaining === 0) {
+        var button = cell.closest('tr').querySelector('button[type="submit"]');
+        if (button) button.disabled = true;
+      }
+    });
+  }
+  update();
+  setInterval(update, 1000);
 })();

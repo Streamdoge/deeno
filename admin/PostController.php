@@ -29,7 +29,7 @@ class PostController
     /**
      * Данные для формы редактора. $filename === '' — новый материал.
      */
-    public function editorData(string $filename, array $currentUser, string $type = 'post'): array
+    public function editorData(string $filename, array $currentUser, string $type = 'post', bool $withWork = false): array
     {
         $meta = [];
         $body = '';
@@ -67,11 +67,27 @@ class PostController
             }
         }
 
+        $work = $version !== '' ? MaterialDraft::read($type, $filename) : [];
+        $canWork = $version !== '' && (in_array($meta['status'] ?? '', ['published', 'sticky', 'unlisted'], true) || isset($work['draft']));
+        $workConflict = isset($work['draft']) && !hash_equals($version, (string)$work['draft']['base']);
+        $publicLink = $version !== '' && in_array($meta['status'] ?? '', ['published', 'sticky', 'unlisted'], true)
+            ? $this->cms->makePost($meta, $body, $dir . $filename)->url() : '';
+        if ($withWork && isset($work['draft'])) {
+            $parsed = FrontmatterParser::parse($work['draft']['raw']);
+            $meta = $parsed['meta'];
+            $body = $parsed['body'];
+            $meta['status'] = 'working';
+        }
         $previewExp = time() + Security::PREVIEW_TTL;
 
         return [
             'filename'     => $filename,
             'editVersion'  => $version,
+            'workVersion'  => MaterialDraft::version($work),
+            'canWork'      => $canWork,
+            'workConflict' => $workConflict,
+            'publicLink'   => $publicLink,
+            'share'        => ($work['share']['expires'] ?? 0) > time() ? $work['share'] : [],
             'missing'      => $filename !== '' && $version === '',
             'type'         => $type,
             'meta'         => $meta,
@@ -132,6 +148,16 @@ class PostController
             }
         }
 
+        $work = $isNew ? [] : MaterialDraft::read($type, $filename);
+        if (!empty($work['damaged'])) return ['error' => Lang::t('Не удалось сохранить изменения.')];
+        if (!hash_equals(MaterialDraft::version($work), (string)($post['work_version'] ?? ''))) {
+            return ['error' => Lang::t('Материал изменился. Проверьте текущую версию перед сохранением.')];
+        }
+        if (!$isNew && isset($work['draft']) && !hash_equals((string)$work['draft']['base'], (string)($post['edit_version'] ?? ''))
+            && empty($post['rebase_work'])) {
+            return ['error' => Lang::t('Опубликованная версия изменилась. Сначала проверьте её.')];
+        }
+
         $template = trim((string)($post['template'] ?? ''));
         if ($template !== '' && !in_array($template, (new ThemeManager($this->config))->contentTemplates($type), true)) {
             return ['error' => Lang::t('Выбранный шаблон темы недоступен.')];
@@ -148,9 +174,28 @@ class PostController
             $keys[$key] = true;
         }
 
-        return $type === 'page'
+        if (($post['status'] ?? '') === 'working') {
+            if ($isNew) return ['error' => Lang::t('Материал не найден.')];
+            $live = $this->editorData($filename, $currentUser, $type);
+            if (empty($live['canWork']) || !empty($live['denied']) || !hash_equals($live['editVersion'], (string)($post['edit_version'] ?? ''))) {
+                return ['error' => Lang::t('Материал изменился. Проверьте текущую версию перед сохранением.')];
+            }
+            $post['status'] = $live['meta']['status'] ?? 'draft';
+            $meta = PostForm::metadata($type, $post, $currentUser, $title, $slug);
+            $work['draft'] = ['base' => $live['editVersion'], 'raw' => FrontmatterSerializer::serialize($meta, str_replace("\r\n", "\n", (string)($post['content'] ?? '')))];
+            return MaterialDraft::write($type, $filename, $work) ? ['filename' => $filename]
+                : ['error' => Lang::t('Не удалось сохранить изменения.')];
+        }
+
+        $result = $type === 'page'
             ? $this->savePage($post, $currentUser, $title, $slug, $filename, $isNew)
             : $this->savePost($post, $currentUser, $title, $slug, $filename, $isNew);
+        if (isset($result['filename']) && !$isNew && $work !== []) {
+            unset($work['draft']);
+            if ($result['filename'] !== $filename) $work = [];
+            if (!MaterialDraft::write($type, $filename, $work)) $result['work_cleanup_failed'] = true;
+        }
+        return $result;
     }
 
     // ----------------------------------------------------------------
@@ -187,6 +232,7 @@ class PostController
             }
         }
 
+        if ($isNew && is_file(MaterialDraft::path('post', $filename))) return ['error' => Lang::t('Этот адрес уже занят или зарезервирован.')];
         if (!DataFile::writeText($this->cms->postsDir() . $filename, $content)) {
             return ['error' => Lang::t('Не удалось записать файл поста (права на /content/posts/?).')];
         }
@@ -242,6 +288,7 @@ class PostController
             }
         }
 
+        if (($isNew || $filename !== $newFilename) && is_file(MaterialDraft::path('page', $newFilename))) return ['error' => Lang::t('Этот адрес уже занят или зарезервирован.')];
         if (!DataFile::writeText($pagesDir . $newFilename, $content)) {
             return ['error' => Lang::t('Не удалось записать файл страницы (права на /content/pages/?).')];
         }

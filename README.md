@@ -25,7 +25,7 @@ locked inside a database you can't reach.
 - **Yours, in plain files.** Content is Markdown, settings are plain files. Move it,
   copy it, edit it in Notepad — it's just files.
 - **Everything included.** Editor, media library, SEO, RSS, search, dark mode,
-  statistics, revision history, one-click backups, roles, themes and plugins —
+  statistics, revision history, draft changes, review links, trash, one-click backups, roles, themes and plugins —
   out of the box.
 - **Fast by default.** Full-page cache, optimized images, no bloat.
 
@@ -44,8 +44,7 @@ For a production site, use a security-supported, fully patched PHP version (PHP 
 Replace the code, keep your data:
 
 - **Overwrite:** `index.php`, `.htaccess`, `admin/`, `system/`, and the bundled themes and plugins — except runtime files listed below. On nginx, update the server rules using `nginx.conf.example`. Preserve custom themes and plugins.
-- **Leave alone:** `config.php`, `users/`, `content/` (posts, pages and their
-  revision history), `media/`, `cache/`, `backups/`, `system/secret.key`,
+- **Leave alone:** `config.php`, `users/`, `content/` (posts, pages, revision history, working versions and trash), `media/`, `cache/`, `backups/`, `system/secret.key`,
   `system/security-data.php`, `system/security.json`, `system/categories.php`, `system/categories.json`,
   `system/redirects.json`, `system/plugin-data.php`, `system/plugin-data.json`, `system/logs/`,
   `system/sessions/`

@@ -7,10 +7,8 @@ defined('FFC_ADMIN') or exit;
 usort($pages, fn(Post $a, Post $b) => $a->position <=> $b->position);
 ?>
 
-<?php if (!empty($historyError)): ?>
-  <div class="alert alert--danger"><?= e(t('Материал удалён, но историю версий удалить не удалось.')) ?></div>
-<?php elseif ($deleted): ?>
-  <div class="alert alert--success" data-toast><?= e(t('Страница удалена.')) ?></div>
+<?php if ($deleted): ?>
+  <div class="alert alert--success" data-toast><?= e(t('Страница перемещена в корзину.')) ?></div>
 <?php elseif ($error): ?>
   <div class="alert alert--danger" data-toast><?= e(t('Не удалось удалить страницу.')) ?></div>
 <?php endif; ?>
@@ -22,6 +20,7 @@ usort($pages, fn(Post $a, Post $b) => $a->position <=> $b->position);
     <?php foreach (statusLabels(true) as $s => $label): ?>
       <option value="<?= e($s) ?>" <?= ($fStatus ?? '') === $s ? 'selected' : '' ?>><?= e($label) ?></option>
     <?php endforeach; ?>
+    <option value="working" <?= ($fStatus ?? '') === 'working' ? 'selected' : '' ?>><?= e(t('На доработку')) ?></option>
   </select>
   <input type="search" name="q" placeholder="<?= e(t('Поиск по заголовку…')) ?>" value="<?= e($fSearch ?? '') ?>">
 </form>
@@ -49,7 +48,7 @@ usort($pages, fn(Post $a, Post $b) => $a->position <=> $b->position);
             <a href="<?= e($link['href']) ?>"<?= $link['blank'] ? ' target="_blank"' : '' ?>><?= e($p->title ?: $p->slug) ?></a>
           </td>
           <td class="muted">/<?= e($p->slug) ?>/</td>
-          <td><span class="badge badge--<?= e($p->status) ?>"><?= e(statusLabel($p->status, true)) ?></span></td>
+          <td><span class="badge badge--<?= e($p->status) ?>"><?= e(statusLabel($p->status, true)) ?></span><?php if (isset(MaterialDraft::read('page', basename($p->filePath))['draft'])): ?> <span class="badge badge--draft"><?= e(t('На доработку')) ?></span><?php endif; ?></td>
           <td><?= $p->showInMenu ? icon('tick') : '—' ?></td>
           <td class="muted"><?= (int)$p->position ?></td>
           <td class="table__actions">
@@ -70,7 +69,7 @@ usort($pages, fn(Post $a, Post $b) => $a->position <=> $b->position);
 <div class="modal" id="delete-modal" hidden>
   <div class="modal__box">
     <h3 class="modal__title"><?= e(t('Удалить страницу?')) ?></h3>
-    <p class="modal__text">«<span id="delete-title"></span>» <?= e(t('будет удалена безвозвратно вместе с историей версий.')) ?></p>
+    <p class="modal__text">«<span id="delete-title"></span>» <?= e(t('будет перемещена в корзину на 30 дней.')) ?></p>
     <form method="post" action="<?= e($adminBase) ?>pages/delete/">
       <?= $security->csrfField() ?>
       <input type="hidden" name="file" id="delete-file" value="">

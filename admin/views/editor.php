@@ -11,10 +11,13 @@ defined('FFC_ADMIN') or exit;
 $m = fn(string $key, string $default = '') => e((string)($meta[$key] ?? $default));
 $isPage = ($type ?? 'post') === 'page';
 $statuses = statusLabels($isPage);
+if (!empty($canWork) && empty($demoMode)) $statuses['working'] = 'На доработку';
 $curStatus = (string)($meta['status'] ?? 'draft');
 $tags = implode(', ', (array)($meta['tags'] ?? []));
 $customFields = (array)($meta['custom_fields'] ?? []);
 $saveAction = ($isPage ? 'pages' : 'posts') . '/save/';
+$showReviewAccess = !$isNew && empty($demoMode) && empty($missing);
+$activeTab = !$isNew && ($_GET['tab'] ?? '') === 'history' ? 'history' : 'params';
 
 // Категория — выпадающий список из уже созданных категорий (раздел «Категории»),
 // свободный текст больше не пускаем. «Без категории» — дефолт, всегда в списке.
@@ -31,7 +34,7 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
 <?php if (!empty($restored)): ?>
   <div class="alert alert--success" data-toast><?= e(t('Версия восстановлена.')) ?></div>
 <?php elseif ($saved): ?>
-  <div class="alert alert--success" data-toast><?= e(t('Сохранено.')) ?></div>
+  <div class="alert alert--success" data-toast><?= e(t('Сохранено')) ?></div>
 <?php endif; ?>
 <?php if ($editErr !== ''): ?>
   <div class="alert alert--danger"><?= e($editErr) ?></div>
@@ -41,6 +44,7 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
   <?= $security->csrfField() ?>
   <input type="hidden" name="draft_receipt" value="">
   <input type="hidden" name="edit_version" value="<?= e((string)($editVersion ?? '')) ?>">
+  <input type="hidden" name="work_version" value="<?= e((string)($workVersion ?? '')) ?>">
   <input type="hidden" name="file" value="<?= e($filename) ?>">
   <input type="hidden" name="type" value="<?= $isPage ? 'page' : 'post' ?>">
   <input type="hidden" name="author" value="<?= e($author) ?>">
@@ -120,6 +124,7 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
         $saveLabels = [
             'published' => t('Опубликовать'), 'sticky' => t('Опубликовать и закрепить'),
             'draft' => t('Сохранить черновик'), 'scheduled' => t('Запланировать'),
+            'working' => t('Сохранить'),
             'unlisted' => t('Сохранить вне списков'), 'archived' => t('Убрать в архив'),
         ];
         $saveLabel = $saveLabels[$curStatus] ?? t('Сохранить');
@@ -136,15 +141,15 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
 
     <div class="card">
       <div class="tabs">
-        <button type="button" class="tabs__btn active" data-tab="params"><?= e(t('Параметры')) ?></button>
+        <button type="button" class="tabs__btn<?= $activeTab === 'params' ? ' active' : '' ?>" data-tab="params"><?= e(t('Параметры')) ?></button>
         <button type="button" class="tabs__btn" data-tab="seo">SEO</button>
-        <button type="button" class="tabs__btn" data-tab="custom"><?= e(t('Поля')) ?></button>
         <?php if (!$isNew): ?>
-          <button type="button" class="tabs__btn" data-tab="history"><?= e(t('История')) ?></button>
+          <button type="button" class="tabs__btn<?= $activeTab === 'history' ? ' active' : '' ?>" data-tab="history"><?= e(t('История')) ?></button>
         <?php endif; ?>
+        <button type="button" class="tabs__btn" data-tab="custom"><?= e(t('Поля')) ?></button>
       </div>
 
-      <div class="tab-pane" id="tab-params">
+      <div class="tab-pane" id="tab-params"<?= $activeTab === 'params' ? '' : ' hidden' ?>>
         <label class="field">
           <span class="field__label"><?= e(t('Статус')) ?></span>
           <select name="status" id="post-status">
@@ -153,6 +158,10 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
             <?php endforeach; ?>
           </select>
         </label>
+        <?php if (!empty($workConflict)): ?>
+          <?php if (!empty($publicLink)): ?><p><a href="<?= e($publicLink) ?>" target="_blank" rel="noopener"><?= e(t('Открыть опубликованную версию')) ?></a></p><?php endif; ?>
+          <label class="field field--check"><input type="checkbox" name="rebase_work" value="1"> <?= e(t('Я проверил опубликованную версию и хочу сохранить поверх неё.')) ?></label>
+        <?php endif; ?>
         <?php if (!$isPage): ?>
         <div class="field" id="field-scheduled" <?= $curStatus !== 'scheduled' ? 'hidden' : '' ?>>
           <span class="field__label"><?= e(t('Дата отложенной публикации')) ?></span>
@@ -254,6 +263,20 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
             <?php endif; ?>
           </div>
         </details>
+        <?php if ($showReviewAccess): ?>
+        <div class="review-access" id="review-access" role="group" aria-labelledby="review-access-label">
+          <span class="field__label" id="review-access-label"><?= e(t('Доступ по ссылке')) ?></span>
+          <?php if (!empty($share)): ?>
+            <label class="field"><input type="text" readonly aria-label="<?= e(t('Ссылка на согласование')) ?>" value="<?= e($siteUrl . '/preview/shared/?' . http_build_query(['type' => $type, 'file' => $filename, 'token' => $share['token']])) ?>"></label>
+          <?php endif; ?>
+          <div class="link-actions">
+            <?php if (!empty($share)): ?>
+              <button type="submit" formnovalidate class="btn btn--secondary btn--small" formaction="<?= e($adminBase . ($isPage ? 'pages' : 'posts') . '/share/') ?>" name="share_action" value="revoke"><?= e(t('Закрыть доступ')) ?></button>
+            <?php endif; ?>
+            <button type="submit" formnovalidate class="btn btn--secondary btn--small" formaction="<?= e($adminBase . ($isPage ? 'pages' : 'posts') . '/share/') ?>" name="share_action" value="create"><?= e(t(empty($share) ? 'Открыть доступ' : 'Обновить ссылку')) ?></button>
+          </div>
+        </div>
+        <?php endif; ?>
       </div>
 
       <div class="tab-pane" id="tab-seo" hidden>
@@ -306,7 +329,7 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
       </div>
 
       <?php if (!$isNew): ?>
-      <div class="tab-pane" id="tab-history" hidden>
+      <div class="tab-pane" id="tab-history"<?= $activeTab === 'history' ? '' : ' hidden' ?>>
         <?php if (($revKeep ?? 0) === 0): ?>
           <p class="muted"><?= e(t('История версий выключена в настройках.')) ?></p>
         <?php elseif (($revList ?? []) === []): ?>

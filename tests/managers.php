@@ -1815,6 +1815,70 @@ eq(0, $search->page('p2matrix-inexistent', 0)['total'], 'пустой поиск
 $reading = new Post(['title' => 'Чтение'], str_repeat('слово ', 1000), 'reading.md');
 eq(5, $reading->readingMinutes(), '1000 слов Unicode — 5 минут');
 
+section('Market P1 — корзина, доработка, отзыв ссылки');
+$marketCms = new ContentManager($cfg);
+$marketController = new PostController($marketCms, new Security($cfg), $cfg);
+$marketUser = ['role' => 'admin', 'username' => 'admin'];
+$marketAuthor = ['role' => 'author', 'username' => 'petya'];
+$marketFile = 'market-page.md';
+writePage('market-page', ['title' => 'Market page', 'status' => 'published', 'author' => 'admin'], 'original');
+$edit = $marketController->editorData($marketFile, $marketUser, 'page', true);
+$form = ['type' => 'page', 'file' => $marketFile, 'title' => 'Market page', 'slug' => 'market-page', 'status' => 'working',
+    'content' => 'proposed', 'author' => 'admin', 'edit_version' => $edit['editVersion'], 'work_version' => ''];
+ok(isset($marketController->save($form, $marketUser)['filename']), 'опубликованная страница принимает Доработку');
+$edit = $marketController->editorData($marketFile, $marketUser, 'page', true);
+eq('working', $edit['meta']['status'], 'доработка отображается в редакторе');
+eq('original', trim($marketCms->page('market-page')->rawBody()), 'публичная страница не меняется');
+$state = MaterialDraft::read('page', $marketFile);
+$state['share'] = ['token' => str_repeat('a', 64), 'expires' => time() + 1, 'raw' => $state['draft']['raw']];
+ok(MaterialDraft::write('page', $marketFile, $state), 'ссылка на сохранённую доработку записана');
+ok(MaterialDraft::shared('page', $marketFile, str_repeat('a', 64)) !== null, 'действующая ссылка доступна');
+$state['share']['expires'] = time() - 1;
+MaterialDraft::write('page', $marketFile, $state);
+eq(null, MaterialDraft::shared('page', $marketFile, str_repeat('a', 64)), 'истёкшая ссылка недоступна');
+MaterialDraft::prune();
+ok(isset(MaterialDraft::read('page', $marketFile)['draft']) && !isset(MaterialDraft::read('page', $marketFile)['share']), 'очистка ссылки сохраняет доработку');
+// Simulate an independent live edit. The persisted working copy can never silently replace it.
+writePage('market-page', ['title' => 'Market page', 'status' => 'published', 'author' => 'admin'], 'external');
+$edit = $marketController->editorData($marketFile, $marketUser, 'page', true);
+ok($edit['workConflict'], 'редактор показывает изменение опубликованной версии');
+$form['status'] = 'published'; $form['work_version'] = $edit['workVersion']; $form['edit_version'] = $edit['editVersion'];
+ok(isset($marketController->save($form, $marketUser)['error']), 'публикация устаревшей доработки без подтверждения отклонена');
+$form['rebase_work'] = '1';
+ok(isset($marketController->save($form, $marketUser)['filename']), 'после подтверждения новая редакция опубликована');
+ok(!isset(MaterialDraft::read('page', $marketFile)['draft']), 'сохранённая доработка очищена после публикации');
+$fresh = new ContentManager($cfg);
+ok(TrashManager::move('page', $marketFile, $fresh), 'страница с историей помещена в корзину');
+$items = TrashManager::all('page', $marketUser);
+$item = array_values(array_filter($items, fn($i) => $i['file'] === $marketFile))[0];
+ok(!TrashManager::allowed($item, $marketAuthor), 'автор не может восстановить страницу');
+ok(in_array($marketFile, array_column(TrashManager::all('', $marketUser), 'file'), true), 'общая корзина содержит страницу');
+ok(!in_array($marketFile, array_column(TrashManager::all('', $marketAuthor), 'file'), true), 'общая корзина не раскрывает страницу автору');
+writePage('market-page', ['title' => 'Collision', 'status' => 'draft'], 'keep');
+ok(!TrashManager::restore($item, new ContentManager($cfg), $cfg), 'занятый адрес блокирует восстановление');
+eq('keep', trim((new ContentManager($cfg))->page('market-page')->rawBody()), 'конфликт не меняет чужую страницу');
+unlink(ROOT_DIR . '/content/pages/' . $marketFile);
+ok(TrashManager::restore($item, new ContentManager($cfg), $cfg), 'свободный адрес позволяет восстановить материал');
+eq('draft', (new ContentManager($cfg))->page('market-page')->status, 'восстановление не публикует страницу');
+ok((new RevisionManager($cfg))->all('page', $marketFile) !== [], 'история восстановлена вместе со страницей');
+ok(TrashManager::move('page', $marketFile, new ContentManager($cfg)), 'страница снова помещена в корзину');
+$items = TrashManager::all('page', $marketUser);
+$item = array_values(array_filter($items, fn($i) => $i['file'] === $marketFile))[0];
+$trashDir = ROOT_DIR . '/content/trash/' . $item['id'];
+DataFile::write($trashDir . '/item.php', ['type' => 'page', 'file' => $marketFile, 'deleted' => time() - TrashManager::TTL - 1]);
+ok(!TrashManager::restore(TrashManager::read($item['id']), new ContentManager($cfg), $cfg), 'после 30 дней восстановить материал нельзя');
+TrashManager::prune();
+ok(!is_dir($trashDir), 'автоматическая очистка удаляет просроченный материал');
+writePage('market-page', ['title' => 'Old', 'status' => 'draft'], 'old');
+ok(TrashManager::move('page', $marketFile, new ContentManager($cfg)), 'материал для окончательного удаления помещён в корзину');
+$item = array_values(array_filter(TrashManager::all('page', $marketUser), fn($i) => $i['file'] === $marketFile))[0];
+writePage('market-page', ['title' => 'New', 'status' => 'published'], 'new');
+ok(TrashManager::purge($item['id']), 'окончательное удаление прошло');
+eq(null, TrashManager::read($item['id']), 'окончательно удалённый материал не восстанавливается');
+eq('new', trim((new ContentManager($cfg))->page('market-page')->rawBody()), 'новый материал по прежнему адресу не затронут');
+ok(!TrashManager::purge('../pages'), 'произвольный путь для окончательного удаления отклонён');
+
+
 echo "\n";
 if ($GLOBALS['__f'] === 0) {
     echo "\033[32mManagers: все {$GLOBALS['__t']} проверок прошли ✓\033[0m\n";

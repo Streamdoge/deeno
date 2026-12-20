@@ -49,6 +49,7 @@ $uiTheme = ($adminTheme ?? 'light') === 'dark' ? 'dark' : 'light';
         <a href="<?= e($adminBase) ?>structure/" class="<?= $action === 'structure' ? 'active' : '' ?>"><?= icon('layers') ?><?= e(t('Структура')) ?></a>
       <?php endif; ?>
       <a href="<?= e($adminBase) ?>media/" class="<?= $action === 'media' ? 'active' : '' ?>"><?= icon('image') ?><?= e(t('Медиа')) ?></a>
+      <a href="<?= e($adminBase) ?>trash/" class="<?= $action === 'trash' ? 'active' : '' ?>"><?= icon('trash') ?><?= e(t('Корзина')) ?></a>
 
       <span class="sidebar__group"><?= e(t('Система')) ?></span>
       <?php if ($isAdmin): ?>
@@ -184,6 +185,8 @@ window.DEENO_I18N = <?= json_encode([
     'текст'                     => t('текст'),
     'сл.'                       => t('сл.'),
     'зн.'                       => t('зн.'),
+    'дн.' => t('дн.'),
+    'ч.' => t('ч.'),
     'Свободно'                  => t('Свободно'),
     'Обрезать'                  => t('Обрезать'),
     'Повернуть'                 => t('Повернуть'),

@@ -142,6 +142,12 @@ settings use "by position" ordering rather than by date).
 > and underscore are allowed. If no such template exists in the theme, the material is
 > rendered with the normal template — the site won't break.
 
+**Draft changes** is available for an already public material. Choose it and save to keep a separate working version on the server while visitors continue to see the current publication. Open the editor again to continue editing. Choose Published (or another normal status) and save to apply the working version. Preview still shows the text in the editor. If the published version changed meanwhile, review it and confirm before saving over it.
+
+Under **Link access** at the bottom of Options, choose **Open access** to create a review link. Save the material first, then open access to the saved working version or current material. It works for 72 hours and always points to those saved contents. Choosing Refresh link or Close access disables the previous link. Deleting a material or renaming a static page also invalidates its old link. Uploaded images and the theme remain the current website resources.
+
+Deleted posts and pages go into **Trash** in the sidebar with their history. The table shows how many days and hours are left before deletion. Administrators can permanently delete a trashed item. Restore them as drafts if their original address is free. The dashboard and scheduled cron remove items after 30 days from deletion. Existing backup archives retain their own contents according to their backup retention settings.
+
 A draft is saved in the browser automatically (localStorage) — if the tab closed
 before saving, the editor offers to restore the unsaved text next time you open it.
 
@@ -165,12 +171,10 @@ rollback can itself be rolled back.
 A few details worth knowing:
 
 - **How many are kept** — Settings → Site → "Revisions to keep" (10 by default,
-  100 maximum). Set it to **0** to switch history off entirely; the tab disappears
-  and no snapshots are written. Older versions beyond the limit are deleted.
+  100 maximum). Set it to **0** to switch revision history off; no revision snapshots are written. Older versions beyond the limit are deleted.
 - **Identical saves are skipped.** Pressing Save without changing anything does not
   create a duplicate entry.
-- **Deleting the material deletes its history** too. If you need it back after that,
-  the archives are your safety net — history is included in backups.
+- **Deleting the material moves its history to Trash** too. After 30 days, backups can still contain the former material and history according to their retention settings.
 - **Pages that change their slug** take their history with them: the address changes,
   the versions stay attached.
 - **Authors** only ever see the history of their own posts.

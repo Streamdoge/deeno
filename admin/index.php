@@ -195,6 +195,8 @@ if (!isDemoMode()) {
 // stat не жалко, а вот делать zip всего сайта на каждой странице панели —
 // жалко. Настоящий крон (system/cron.php) не мешает этому и наоборот.
 if ($action === 'dashboard' && !isDemoMode()) {
+    TrashManager::prune();
+    MaterialDraft::prune();
     $autoBackup = (new BackupManager($config))->runScheduled();
     if (isset($autoBackup['file'])) {
         activityLog('backup.created', (string)$autoBackup['file'], ['auto' => '1']);
@@ -218,8 +220,9 @@ if (isDemoMode() && $isPost) {
     $demoBlocked = [
         // archive убрал бы демо-пост с публичной витрины — это не правка своего
         // черновика, а изменение того, что видят остальные гости
-        'posts'      => ['delete', 'archive'],
-        'pages'      => ['delete'],
+        'posts'      => ['delete', 'archive', 'recover', 'share'],
+        'pages'      => ['delete', 'recover', 'share'],
+        'trash'      => ['purge'],
         'categories' => ['create', 'save', 'delete'],
         'users'      => ['save', 'delete'],
         'profile'    => [''],   // POST на /profile/ без sub — смена пароля/email
@@ -293,6 +296,7 @@ if ($role !== 'author') {
     $paletteActions[] = ['title' => t('Категории'), 'url' => $adminBase . 'categories/', 'group' => t('Действия'), 'meta' => ''];
 }
 $paletteActions[] = ['title' => t('Медиа'), 'url' => $adminBase . 'media/', 'group' => t('Действия'), 'meta' => ''];
+$paletteActions[] = ['title' => t('Корзина'), 'url' => $adminBase . 'trash/', 'group' => t('Действия'), 'meta' => ''];
 if ($role === 'admin') {
     $paletteActions[] = ['title' => t('Пользователи'), 'url' => $adminBase . 'users/',    'group' => t('Действия'), 'meta' => ''];
     $paletteActions[] = ['title' => t('Плагины'),      'url' => $adminBase . 'plugins/',  'group' => t('Действия'), 'meta' => ''];
@@ -314,6 +318,7 @@ $routes = [
     'dashboard'  => 'dashboard',
     'posts'      => 'posts',
     'pages'      => 'posts',
+    'trash'      => 'posts',
     'categories' => 'categories',
     'reorder'    => 'reorder',
     'structure'  => 'structure',

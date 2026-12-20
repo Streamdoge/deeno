@@ -7,6 +7,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Draft changes and review links.** Save a new version of a published post or page
+  while its current version remains public. Open access in the editor to share a
+  fixed saved version for 72 hours, then close access or refresh the link as needed.
+- **Trash.** Restore deleted posts and pages with their revision history for 30 days.
+  Administrators can permanently delete a trashed item. Scheduled maintenance removes
+  expired items, and backups include both trash and saved working versions.
+
 - **"Structure" — the site as a tree, with drag to arrange.** A new admin section shows
   all sections and their articles at once: drag to reorder inside a section or to move
   an article into another one (which leaves a 301 from the old address). Drafts and

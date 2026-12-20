@@ -95,3 +95,5 @@ Thumbs.db
 # (решение 2026-07-20). Живёт только в рабочей копии и на боевом хостинге.
 /themes/baydaroshnaya/
 /baydaroshnaya/
+/content/trash/
+/content/working/

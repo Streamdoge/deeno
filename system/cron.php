@@ -42,6 +42,8 @@ if (!empty($config['timezone'])) {
 }
 
 (new CacheManager($config))->pruneStalePages();
+TrashManager::prune();
+MaterialDraft::prune();
 $backups = new BackupManager($config);
 $result  = $backups->runScheduled();
 

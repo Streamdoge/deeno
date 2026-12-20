@@ -118,6 +118,7 @@ printf '%s' '{"id":"p1-valid","name":"Valid fixture"}' > "$SITE/plugins/p1-valid
 printf '%s' '<?php' > "$SITE/plugins/p1-valid/plugin.php"
 printf '%s' 'release-media' > "$SITE/media/release.bin"
 printf '%s\n' '---' 'title: Release test' 'slug: release-test' 'status: published' '---' 'release-content' > "$SITE/content/posts/release-test.md"
+php -r 'define("ROOT_DIR",$argv[1]);spl_autoload_register(fn($c)=>require ROOT_DIR."/system/$c.php"); $f="release-test.md";$p=ROOT_DIR."/content/posts/$f";if(!MaterialDraft::write("post",$f,["draft"=>["base"=>hash_file("sha256",$p),"raw"=>"proposed-release-content"]]))exit(1);$removed="release-removed.md";copy($p,ROOT_DIR."/content/posts/$removed");if(!TrashManager::move("post",$removed,new ContentManager([])))exit(2);' "$SITE"
 config "{\"plugins\":[\"rss\",\"social-links\",\"p1-valid\"],\"backup_schedule\":\"daily\",\"backups_keep\":1,\"backups_dir\":\"$ARCHIVES\"}"
 (cd "$SITE" && php system/cron.php)
 ARCHIVE="$(find "$ARCHIVES" -name 'backup-*.zip' -type f | head -1)"
@@ -126,6 +127,8 @@ RESTORE="$WORK/restore"
 mkdir "$RESTORE"
 php -r 'define("ROOT_DIR",$argv[1]);spl_autoload_register(fn($c)=>require ROOT_DIR."/system/$c.php");$manager=new BackupManager([]);if(!$manager->verifyArchive($argv[2],true))exit(1);$zip=new ZipArchive;$zip->open($argv[2]);if(!$zip->extractTo($argv[3]))exit(2);' "$SITE" "$ARCHIVE" "$RESTORE"
 php -r 'define("ROOT_DIR",$argv[1]);spl_autoload_register(fn($c)=>require ROOT_DIR."/system/$c.php");$c=DataFile::read(ROOT_DIR."/config.php");$u=(new UserManager)->verify("release","ReleaseTest123");if(!$u || PluginManager::enabled($c)!==["rss","social-links","p1-valid"] || file_get_contents(ROOT_DIR."/media/release.bin")!=="release-media" || !str_contains(file_get_contents(ROOT_DIR."/content/posts/release-test.md"),"release-content"))exit(1);' "$RESTORE"
+php -r 'define("ROOT_DIR",$argv[1]);spl_autoload_register(fn($c)=>require ROOT_DIR."/system/$c.php");$work=MaterialDraft::read("post","release-test.md");$trash=TrashManager::all("post",["role"=>"admin"]);if(($work["draft"]["raw"]??"")!=="proposed-release-content" || count($trash)!==1 || $trash[0]["file"]!=="release-removed.md")exit(1);' "$RESTORE"
+printf 'Full snapshot contains working versions and trash\n'
 touch -t 200001010000 "$ARCHIVE"
 config '{"plugins":["missing-package"]}'
 if (cd "$SITE" && php system/cron.php); then printf 'Cron accepted incomplete snapshot\n' >&2; exit 1; fi

@@ -1322,6 +1322,12 @@ body.is-locked {
   background: var(--accent);
 }
 
+.editor .tabs { display: flex; flex-wrap: wrap; }
+.editor .tabs__btn { flex: 1 0 auto; }
+.review-access { margin-top: 14px; scroll-margin-top: 16px; }
+.link-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.link-actions .btn { flex: 1; text-align: center; }
+
 /* Кастомные поля */
 .cf-row { display: flex; gap: 6px; margin-bottom: 8px; }
 .cf-row input {

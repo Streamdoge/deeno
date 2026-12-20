@@ -18,7 +18,7 @@ $scheduleLabels = [
 ?>
 
 <?php if (!empty($backupSaved)): ?>
-  <div class="alert alert--success" data-toast><?= e(t('Сохранено.')) ?></div>
+  <div class="alert alert--success" data-toast><?= e(t('Сохранено')) ?></div>
 <?php endif; ?>
 <?php if (!empty($backupOk)): ?>
   <div class="alert alert--success" data-toast><?= e(t('Бэкап создан.')) ?></div>

@@ -1172,6 +1172,89 @@ mark "P2 админ: пагинация палитры включает все 5
 curl -s -b "$JAR" "$BASE/admin/lookup/?kind=related&q=p2matrix&except=p2matrix-post-0.md" > "$TMP/p2-related.json"
 mark "P2 связи: 49 опубликованных записей без текущей" php -r '$r=json_decode(file_get_contents($argv[1]),true);if(($r["total"]??0)!==49)exit(1);foreach($r["items"] as $item)if($item["slug"]==="p2matrix-post-0.md"||$item["slug"]==="p2matrix-private.md")exit(1);' "$TMP/p2-related.json"
 
+# Market P1: published work, immutable review links, trash.
+cfgPatch '{"theme":"default","cache_enabled":true}'
+cat > "$TMP/content/posts/market-p1.md" <<'EOF'
+---
+title: Market P1
+slug: market-p1
+status: published
+author: admin
+date: 2026-01-01
+---
+MARKET-PUBLIC-100
+EOF
+WF=market-p1.md
+PUBLIC="$BASE/posts/market-p1/"
+EDIT="$BASE/admin/posts/edit/?file=$WF"
+WVER="$(php -r 'echo hash_file("sha256",$argv[1]);' "$TMP/content/posts/$WF")"
+CSRF="$(curl -s -b "$JAR" "$EDIT" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//;s/"//')"
+mark "Market: editor offers working status" bash -c 'curl -s -b "$1" "$2" | grep -q "value=\"working\""' _ "$JAR" "$EDIT"
+curl -s "$PUBLIC" > "$TMP/market-public.html"
+mark "Market: published original visible" grep -q MARKET-PUBLIC-100 "$TMP/market-public.html"
+marketSave() {
+    curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/save/" \
+        --data-urlencode "csrf=$CSRF" --data-urlencode "file=$WF" --data-urlencode "edit_version=$WVER" \
+        --data-urlencode "work_version=$1" --data-urlencode "status=$2" --data-urlencode "content=$3" \
+        --data-urlencode 'title=Market P1' --data-urlencode 'slug=market-p1' --data-urlencode 'date=2026-01-01' --data-urlencode 'author=admin'
+}
+workVersion() {
+    curl -s -b "$JAR" "$EDIT" | grep -oE 'name="work_version" value="[^"]*"' | sed 's/.*value="//;s/"//'
+}
+marketSave '' working MARKET-WORK-120
+mark "Market: working save leaves published Markdown identical" test "$WVER" = "$(php -r 'echo hash_file("sha256",$argv[1]);' "$TMP/content/posts/$WF")"
+curl -s -b "$JAR" "$EDIT" > "$TMP/market-edit.html"
+mark "Market: editor loads saved working copy" grep -q MARKET-WORK-120 "$TMP/market-edit.html"
+mark "Market: working selected in editor" grep -q 'value="working" selected' "$TMP/market-edit.html"
+WV="$(workVersion)"
+mark "Market: working version recorded" test -n "$WV"
+marketSave '' working MARKET-STALE-999
+curl -s -b "$JAR" "$EDIT" > "$TMP/market-edit.html"
+mark "Market: stale editor cannot replace working changes" grep -q MARKET-WORK-120 "$TMP/market-edit.html"
+check "Market: author cannot issue link for someone else's post" 403 -b "$EDITOR_JAR" -X POST "$BASE/admin/posts/share/" --data-urlencode "csrf=$(curl -s -b "$EDITOR_JAR" "$BASE/admin/posts/" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//;s/"//')" --data-urlencode "file=$WF"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/share/" --data-urlencode "csrf=$CSRF" --data-urlencode "file=$WF" --data-urlencode "edit_version=$WVER" --data-urlencode "work_version=$WV" --data-urlencode share_action=create
+TOKEN="$(php -r 'require $argv[1]."/system/DataFile.php";echo DataFile::read($argv[1]."/content/working/posts/market-p1.md.php")["share"]["token"]??"";' "$TMP")"
+SHARE="$BASE/preview/shared/?type=post&file=$WF&token=$TOKEN"
+check "Market: review link available without login" 200 "$SHARE"
+curl -s -D "$TMP/market-share-headers" "$SHARE" > "$TMP/market-shared.html"
+mark "Market: review links are never cached" grep -qi 'Cache-Control: no-store' "$TMP/market-share-headers"
+mark "Market: review link shows saved copy" grep -q MARKET-WORK-120 "$TMP/market-shared.html"
+marketSave "$WV" working MARKET-WORK-130
+WV="$(workVersion)"
+curl -s "$SHARE" > "$TMP/market-shared.html"
+mark "Market: later edit does not alter shared copy" grep -q MARKET-WORK-120 "$TMP/market-shared.html"
+curl -s "$PUBLIC" > "$TMP/market-public.html"
+mark "Market: visitors still see original in warm cache" grep -q MARKET-PUBLIC-100 "$TMP/market-public.html"
+marketSave "$WV" published MARKET-WORK-130
+curl -s "$PUBLIC" > "$TMP/market-public.html"
+mark "Market: publication replaces public content" grep -q MARKET-WORK-130 "$TMP/market-public.html"
+curl -s "$SHARE" > "$TMP/market-shared.html"
+mark "Market: published changes do not replace shared snapshot" grep -q MARKET-WORK-120 "$TMP/market-shared.html"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/share/" --data-urlencode "csrf=$CSRF" --data-urlencode "file=$WF" --data-urlencode share_action=revoke
+check "Market: revoked review link returns 404" 404 "$SHARE"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/delete/" --data-urlencode "csrf=$CSRF" --data-urlencode "file=$WF"
+check "Market: deleted post no longer public" 404 "$PUBLIC"
+TRASH_ID="$(php -r 'require $argv[1]."/system/DataFile.php";foreach(glob($argv[1]."/content/trash/*/item.php") as $p)if((DataFile::read($p)["file"]??"")==="market-p1.md")echo basename(dirname($p));' "$TMP")"
+mark "Market: deleted post retains history" test -d "$TMP/content/trash/$TRASH_ID/history"
+check "Market: trash view available to admin" 200 -b "$JAR" "$BASE/admin/trash/"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/recover/" --data-urlencode "csrf=$CSRF" --data-urlencode "id=$TRASH_ID"
+mark "Market: restoration recovers history" test -d "$TMP/content/revisions/posts/market-p1"
+mark "Market: recovered original is a draft" grep -q 'status: draft' "$TMP/content/posts/$WF"
+check "Market: recovered draft is private" 404 "$PUBLIC"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/posts/delete/" --data-urlencode "csrf=$CSRF" --data-urlencode "file=$WF"
+TRASH_ID="$(php -r 'require $argv[1]."/system/DataFile.php";foreach(glob($argv[1]."/content/trash/*/item.php") as $p)if((DataFile::read($p)["file"]??"")==="market-p1.md")echo basename(dirname($p));' "$TMP")"
+ROLE_CSRF="$(curl -s -b "$EDITOR_JAR" "$BASE/admin/trash/" | grep -oE 'name="csrf" value="[^"]+"' | head -1 | sed 's/.*value="//;s/"//')"
+check "Market: author cannot permanently delete" 403 -b "$EDITOR_JAR" -X POST "$BASE/admin/trash/purge/" --data-urlencode "csrf=$ROLE_CSRF" --data-urlencode "id=$TRASH_ID"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/users/save/" --data-urlencode "csrf=$CSRF" --data-urlencode username=p1-editor --data-urlencode original_username=p1-editor --data-urlencode role=editor --data-urlencode active=1 --data-urlencode display_name=Editor
+check "Market: promoted editor can open pages" 200 -b "$EDITOR_JAR" "$BASE/admin/pages/"
+check "Market: editor cannot permanently delete" 403 -b "$EDITOR_JAR" -X POST "$BASE/admin/trash/purge/" --data-urlencode "csrf=$ROLE_CSRF" --data-urlencode "id=$TRASH_ID"
+mark "Market: denied permanent deletes leave item intact" test -f "$TMP/content/trash/$TRASH_ID/material.md"
+check "Market: admin permanent delete requires CSRF" 403 -b "$JAR" -X POST "$BASE/admin/trash/purge/" --data-urlencode "id=$TRASH_ID"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/trash/purge/" --data-urlencode "csrf=$CSRF" --data-urlencode "id=$TRASH_ID"
+mark "Market: permanent delete removes material and history" test ! -d "$TMP/content/trash/$TRASH_ID"
+check "Market: purged material cannot be restored" 403 -b "$JAR" -X POST "$BASE/admin/posts/recover/" --data-urlencode "csrf=$CSRF" --data-urlencode "id=$TRASH_ID"
+
+
 if grep -E 'PHP (Warning|Deprecated|Fatal error|Parse error|Notice)' "$TMP/server.log"; then
     FAIL=$((FAIL + 1)); printf '  \033[31m✗ PHP server diagnostics\033[0m\n'
 fi

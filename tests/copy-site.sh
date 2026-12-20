@@ -6,7 +6,7 @@ DEST="$2"
 mkdir -p "$DEST"
 rsync -a \
     --include='.htaccess' --include='.gitkeep' \
-    --exclude='/content/posts/*' --exclude='/content/pages/*' --exclude='/content/revisions/*' \
+    --exclude='/content/posts/*' --exclude='/content/pages/*' --exclude='/content/revisions/*' --exclude='/content/trash/' --exclude='/content/working/' \
     --exclude='/media/*' --exclude='/cache/*' --exclude='/backups/*' --exclude='/users/*' \
     --exclude='/system/logs/*' --exclude='/system/sessions/' \
     --exclude='/system/secret.key' --exclude='/system/security-data.php' --exclude='/system/security.json' \
