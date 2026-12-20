@@ -462,7 +462,7 @@ class PostController
     {
         $prefix = ContentManager::normalizePrefix($this->config['post_prefix'] ?? '');
         $cat = $category !== '' ? $category : Post::DEFAULT_CATEGORY;
-        return '/' . ($prefix !== '' ? $prefix . '/' : '') . $cat . '/' . $slug . '/';
+        return (new CategoryManager())->urlPath($cat, $prefix) . $slug . '/';
     }
 
     /**
@@ -480,7 +480,7 @@ class PostController
         $redirects = new RedirectManager();
         $redirects->add($oldUrl, $newUrl);
 
-        $bare = '/' . ($oldCategory !== '' ? $oldCategory : Post::DEFAULT_CATEGORY) . '/' . $oldSlug . '/';
+        $bare = (new CategoryManager())->urlPath($oldCategory) . $oldSlug . '/';
         if ($bare !== $oldUrl && $bare !== $newUrl) {
             $redirects->add($bare, $newUrl);
         }

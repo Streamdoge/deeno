@@ -73,6 +73,7 @@ class ContentManager
     public function postAddressTaken(string $category, string $slug, string $except = ''): bool
     {
         $category = $category !== '' ? $category : Post::DEFAULT_CATEGORY;
+        if ((new CategoryManager())->get($slug)['parent'] === $category) return true;
         // Проверка перед записью читает фактические файлы и останавливается на коллизии.
         $files = glob($this->postsDir . '*.md');
         if ($files === false || (is_dir($this->postsDir) && !is_readable($this->postsDir))) return true;
@@ -271,8 +272,8 @@ class ContentManager
             $groups[$post->category !== '' ? $post->category : Post::DEFAULT_CATEGORY][] = $post;
         }
         $ordered = [];
-        foreach ((new CategoryManager())->ordered(array_keys($groups), $categoryOrder) as $slug) {
-            $ordered[$slug] = self::orderPostsBy($groups[$slug], $articleOrder);
+        foreach ((new CategoryManager())->hierarchy(array_keys($groups), $categoryOrder) as $slug => $depth) {
+            $ordered[$slug] = self::orderPostsBy($groups[$slug] ?? [], $articleOrder);
         }
         return $ordered;
     }
@@ -557,7 +558,7 @@ class ContentManager
                 glob($dir . 'assets/*.{css,js}', GLOB_BRACE) ?: []);
         }
         foreach (['/config.{php,json}', '/system/categories.{php,json}', '/system/plugin-data.{php,json}',
-            '/system/redirects.json', '/users/*.{php,json}', '/plugins/*/*.{php,json}'] as $pattern) {
+            '/system/redirects.json', '/users/*.{php,json}', '/plugins/*/*.{php,json,css,js}'] as $pattern) {
             $files = array_merge($files, glob($root . $pattern, GLOB_BRACE) ?: []);
         }
         $scheduled = [];

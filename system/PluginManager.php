@@ -22,7 +22,7 @@ class PluginManager
     private static string $dir;
 
     /** Поддерживаемые типы полей настроек (см. plugin.json → settings) */
-    public const FIELD_TYPES = ['text', 'textarea', 'number', 'checkbox', 'select'];
+    public const FIELD_TYPES = ['text', 'textarea', 'number', 'checkbox', 'select', 'email'];
 
     /** @var array<string, callable> маршруты плагинов: путь без слэшей => обработчик */
     private static array $routes = [];
@@ -208,6 +208,11 @@ class PluginManager
             switch ($field['type']) {
                 case 'checkbox':
                     $clean[$key] = !empty($input[$key]);
+                    break;
+                case 'email':
+                    $value = is_string($input[$key] ?? null) ? trim($input[$key]) : '';
+                    if ($value !== '' && !filter_var($value, FILTER_VALIDATE_EMAIL)) return false;
+                    $clean[$key] = $value;
                     break;
                 case 'number':
                     $clean[$key] = (int)($input[$key] ?? 0);

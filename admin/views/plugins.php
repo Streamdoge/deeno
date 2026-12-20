@@ -107,7 +107,7 @@ defined('FFC_ADMIN') or exit;
               <?php elseif ($f['type'] === 'number'): ?>
                 <input type="number" name="<?= e($f['key']) ?>" value="<?= e((string)$val) ?>">
               <?php else: ?>
-                <input type="text" name="<?= e($f['key']) ?>" value="<?= e((string)$val) ?>">
+                <input type="<?= $f['type'] === 'email' ? 'email' : 'text' ?>" name="<?= e($f['key']) ?>" value="<?= e((string)$val) ?>">
               <?php endif; ?>
             </label>
           <?php endif; ?>

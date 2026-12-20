@@ -1,0 +1,10 @@
+{
+    "id": "contact-form",
+    "name": "Contact form",
+    "description": "Place [contact-form] on its own line in a post or page. Submissions appear in Clients → Inquiries.",
+    "version": "1.0",
+    "author": "deeno",
+    "settings": [
+        {"key": "recipient", "label": "Notification email", "type": "email", "default": "", "hint": "Leave empty to collect inquiries without email notifications."}
+    ]
+}

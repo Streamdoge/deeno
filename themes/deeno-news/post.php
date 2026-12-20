@@ -16,7 +16,7 @@ $postCategorySlug = $post->category !== '' ? $post->category : Post::DEFAULT_CAT
     <p class="entry__meta">
       <?php if ($post->author): ?><span><?= $e($post->author) ?></span><?php endif; ?>
       <span><?= $e($post->date()) ?></span>
-      <a href="<?= $e($site->url . '/' . $postCategorySlug . '/') ?>"><?= $e($categoryManager->get($postCategorySlug)['title']) ?></a>
+      <a href="<?= $e($site->categoryUrl($postCategorySlug)) ?>"><?= $e($categoryManager->get($postCategorySlug)['title']) ?></a>
     </p>
   </header>
 

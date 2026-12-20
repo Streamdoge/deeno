@@ -52,7 +52,7 @@ if ($action === 'posts' || $action === 'pages') {
 
         if ($type === 'post') {
             require_once dirname(__DIR__) . '/CategoryController.php';
-            $data['categoryList'] = (new CategoryController($cms))->all();
+            $data['categoryList'] = (new CategoryController($cms, $config))->all();
 
 
         }

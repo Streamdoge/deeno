@@ -270,7 +270,7 @@ class Router
 
         // 5a. Приставки адресов (Настройки → SEO). Пока обе пусты — раздел
         // молчит и всё работает как раньше.
-        if ($this->routePrefixed($segments, $count)) {
+        if ($this->routeCategoryPath($segments)) {
             return;
         }
 
@@ -279,6 +279,11 @@ class Router
             // Год выигрывает у категории, только если категории с таким именем нет
             if ($this->isArchiveYear($segments[0])) {
                 $this->handleArchive((int)$segments[0], null, (int)$segments[2]);
+                return;
+            }
+            if (($this->categoryPrefix() !== '' || (new CategoryManager())->get($segments[0])['parent'] !== '')
+                && $this->categoryExists($segments[0])) {
+                $this->redirect301($this->categoryUrl($segments[0], (int)$segments[2]));
                 return;
             }
             $this->handleCategory($segments[0], (int)$segments[2]);
@@ -304,7 +309,7 @@ class Router
                 return;
             }
             // Приставка задана, а пришли по старому адресу рубрики — 301
-            if ($this->categoryPrefix() !== '' && $this->categoryExists($slug)) {
+            if (($this->categoryPrefix() !== '' || (new CategoryManager())->get($slug)['parent'] !== '') && $this->categoryExists($slug)) {
                 $this->redirect301($this->categoryUrl($slug));
                 return;
             }
@@ -325,7 +330,7 @@ class Router
             // Черновики и ещё не наступившие отложенные — 404 (смотрятся через /preview/токен).
             if ($post !== null && $this->isPubliclyVisible($post)) {
                 // Приставка задана — старый адрес поста уводим на новый
-                if ($this->postPrefix() !== '') {
+                if ($this->postPrefix() !== '' || (new CategoryManager())->get($segments[0])['parent'] !== '') {
                     $this->redirect301($post->url());
                     return;
                 }
@@ -485,9 +490,8 @@ class Router
     /** Адрес рубрики с учётом приставки — зеркало Post::categoryUrl() */
     private function categoryUrl(string $slug, int $page = 1): string
     {
-        $base = rtrim((string)($this->config['site_url'] ?? ''), '/') . '/';
-        $prefix = $this->categoryPrefix();
-        $url = $base . ($prefix !== '' ? $prefix . '/' : '') . $slug . '/';
+        $base = rtrim((string)($this->config['site_url'] ?? ''), '/');
+        $url = $base . (new CategoryManager())->urlPath($slug, $this->categoryPrefix());
         return $page > 1 ? $url . 'page/' . $page . '/' : $url;
     }
 
@@ -496,50 +500,78 @@ class Router
         header('Location: ' . $to, true, 301);
     }
 
-    /**
-     * Адреса с приставками из настроек: /blog/<рубрика>/<пост>/ и
-     * /category/<рубрика>/. Обе приставки могут совпадать — тогда разводит
-     * длина адреса: два сегмента после приставки — пост, один — рубрика.
-     *
-     * @return bool обработан ли запрос
-     */
-    private function routePrefixed(array $segments, int $count): bool
+    /** Вложенные разделы, записи и старые адреса с приставками. */
+    private function routeCategoryPath(array $segments): bool
     {
+        $manager = new CategoryManager();
+        $catPrefix = $this->categoryPrefix();
         $postPrefix = $this->postPrefix();
-        $catPrefix  = $this->categoryPrefix();
-        if ($postPrefix === '' && $catPrefix === '') {
-            return false;
-        }
-        $first = $segments[0] ?? '';
+        $path = '/' . implode('/', $segments) . '/';
 
-        // Пост: /<приставка>/<рубрика>/<слаг>/
-        if ($postPrefix !== '' && $first === $postPrefix && $count === 3) {
-            $post = $this->cms->postBySlug($segments[1], $segments[2]);
-            if ($post !== null && $this->isPubliclyVisible($post)) {
-                $this->renderPost($post);
-                return true;
+        $category = $segments;
+        $page = 1;
+        if (count($category) >= 3 && $category[count($category) - 2] === 'page'
+            && is_numeric(end($category))) {
+            $page = (int)array_pop($category);
+            array_pop($category);
+        }
+        $categoryPath = '/' . implode('/', $category) . '/';
+        if ($catPrefix === '' || ($category[0] ?? '') === $catPrefix) {
+            if ($catPrefix !== '') array_shift($category);
+            $slug = (string)end($category);
+            if ($slug !== '' && (count($category) > 1 || $catPrefix !== '')) {
+                if ($manager->urlPath($slug, $catPrefix) === $categoryPath && $this->categoryExists($slug)) {
+                    $this->handleCategory($slug, $page);
+                    return true;
+                }
+                // Старый короткий адрес с приставкой.
+                if (count($category) === 1 && $catPrefix !== '' && $manager->get($slug)['parent'] !== '') {
+                    $this->redirect301($this->categoryUrl($slug, $page));
+                    return true;
+                }
             }
         }
 
-        if ($catPrefix !== '' && $first === $catPrefix) {
-            // Рубрика: /<приставка>/<рубрика>/ (+ /page/N/)
-            if ($count === 2) {
-                $this->handleCategory($segments[1], 1);
-                return true;
+        $article = $segments;
+        if ($postPrefix === '' || ($article[0] ?? '') === $postPrefix) {
+            if ($postPrefix !== '') array_shift($article);
+            if (count($article) >= 2 && (count($article) > 2 || $postPrefix !== '')) {
+                $slug = (string)array_pop($article);
+                $cat = (string)end($article);
+                $post = $this->cms->postBySlug($cat, $slug);
+                if ($post !== null && $this->isPubliclyVisible($post)) {
+                    if ($manager->urlPath($cat, $postPrefix) . $slug . '/' === $path) {
+                        $this->renderPost($post);
+                        return true;
+                    }
+                    // До вложенности с приставкой использовался только слаг категории.
+                    if (count($article) === 1 && $postPrefix !== '') {
+                        $this->redirect301($post->url());
+                        return true;
+                    }
+                }
             }
-            if ($count === 4 && $segments[2] === 'page' && is_numeric($segments[3])) {
-                $this->handleCategory($segments[1], (int)$segments[3]);
+        }
+        // Включение SEO-приставок не делает прежние вложенные адреса недоступными.
+        if ($catPrefix !== '' && ($segments[0] ?? '') !== $catPrefix && count($category) > 1) {
+            $slug = (string)end($category);
+            if ($manager->urlPath($slug) === $categoryPath && $this->categoryExists($slug)) {
+                $this->redirect301($this->categoryUrl($slug, $page));
                 return true;
             }
         }
-
-        // Старая пагинация рубрики /<рубрика>/page/2/ при заданной приставке — 301
-        if ($catPrefix !== '' && $count === 3 && $segments[1] === 'page' && is_numeric($segments[2])
-            && $this->categoryExists($first)) {
-            $this->redirect301($this->categoryUrl($first, (int)$segments[2]));
-            return true;
+        if ($postPrefix !== '' && ($segments[0] ?? '') !== $postPrefix && count($segments) > 2) {
+            $article = $segments;
+            $slug = (string)array_pop($article);
+            $cat = (string)end($article);
+            if ($manager->urlPath($cat) . $slug . '/' === $path) {
+                $post = $this->cms->postBySlug($cat, $slug);
+                if ($post !== null && $this->isPubliclyVisible($post)) {
+                    $this->redirect301($post->url());
+                    return true;
+                }
+            }
         }
-
         return false;
     }
 
@@ -711,7 +743,7 @@ class Router
         $redirect = (new RedirectManager())->find($path);
         if ($redirect !== null) {
             http_response_code(301);
-            header('Location: ' . $redirect);
+            header('Location: ' . (str_ends_with($redirect, '.xml/') ? rtrim($redirect, '/') : $redirect));
             return;
         }
 
@@ -982,7 +1014,7 @@ class Router
             public function categoryUrl(string $slug, int $page = 1): string
             {
                 $slug = $slug !== '' ? $slug : Post::DEFAULT_CATEGORY;
-                $url  = $this->url . '/' . ($this->categoryPrefix !== '' ? $this->categoryPrefix . '/' : '') . $slug . '/';
+                $url  = $this->url . (new CategoryManager())->urlPath($slug, $this->categoryPrefix);
                 return $page > 1 ? $url . 'page/' . $page . '/' : $url;
             }
         };

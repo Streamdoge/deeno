@@ -379,16 +379,18 @@ mark { background: #fde68a; color: #111827; padding: 0 3px; border-radius: 3px; 
   display: flex; align-items: center; gap: 6px; width: 100%;
   padding: 7px 8px; border: none; background: none; cursor: pointer; text-align: left;
   font: inherit; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
-  color: var(--fog); border-radius: var(--radius);
+  color: var(--ink); border-radius: var(--radius);
 }
-.tree__toggle:hover { color: var(--steel); }
+.tree__toggle:hover { background: var(--frost); }
 .tree__chevron { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
 .tree__section.is-open > .tree__toggle .tree__chevron { transform: rotate(90deg); }
 .tree__items { display: flex; flex-direction: column; gap: 1px; }
-.tree__section:not(.is-open) .tree__items { display: none; }
+.tree__section:not(.is-open) > .tree__items,
+.tree__section:not(.is-open) > .tree__children { display: none; }
+.tree__children { padding-inline-start: 12px; }
 .tree__link {
   display: flex; align-items: center; gap: 7px; padding: 6px 10px 6px 22px; border-radius: var(--radius);
-  font-size: 14px; color: var(--mid); transition: background .12s, color .12s;
+  font-size: 14px; color: var(--ink); transition: background .12s, color .12s;
 }
 .tree__icon { flex: none; font-size: 15px; line-height: 1; }
 .tree__icon--img { width: 18px; height: 18px; object-fit: contain; border-radius: 3px; }
@@ -440,7 +442,8 @@ mark { background: #fde68a; color: #111827; padding: 0 3px; border-radius: 3px; 
 
 /* ── Статья: крошки, заголовок, лид ── */
 .doc__crumbs { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fog); margin-bottom: 14px; flex-wrap: wrap; }
-.doc__crumbs a { color: var(--accent); font-weight: 500; }
+.doc__crumbs a { color: var(--steel); font-weight: 500; }
+.doc__crumbs [aria-current="page"] { color: var(--accent); font-weight: 500; }
 .doc__crumbs-sep { color: var(--line-2); }
 .doc__eyebrow { margin: 0 0 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
 .doc__title { font-size: 34px; margin: 0 0 12px; letter-spacing: -0.02em; }

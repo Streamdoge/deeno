@@ -579,6 +579,12 @@ $rm->add('/a/', '/b/');
 $rm->add('/b/', '/c/'); // при добавлении /b/→/c/ старая цель /a/→/b/ должна расплестись в /a/→/c/
 eq('/c/', $rm->find('/a/'), 'цепочка расплетена: /a/ ведёт сразу на /c/');
 ok($rm->find('/b/') !== '/b/', 'нет само-редиректа');
+$many = [];
+for ($i = 0; $i < 600; $i++) $many["/old-branch/article-$i/"] = "/new-branch/article-$i/";
+ok($rm->addMany($many), 'a large branch can be redirected in one operation');
+eq('/new-branch/article-0/', $rm->find('/old-branch/article-0/'), 'first link survives a batch larger than the previous limit');
+eq('/c/', $rm->find('/a/'), 'moving a large branch preserves earlier redirects');
+
 
 // ────────────────────────────────────────────────────────────
 section('SearchManager — поиск и ранжирование');
@@ -1007,6 +1013,30 @@ ok($cm->get('guide')['position'] === 0, 'setPosition(): позиция обно�
 ok($cm->get('guide')['title'] === 'Руководство 2', 'setPosition(): остальные поля не тронуты');
 $cm->setPosition('net-takoy', 3);
 ok(!$cm->exists('net-takoy'), 'setPosition() по несуществующему slug: no-op');
+
+$controller = new CategoryController(new ContentManager($cfg), $cfg);
+ok(isset($controller->create('P2 Root', 'p2-root', '')['ok']), 'nested categories: root created');
+ok(isset($controller->create('P2 Child', 'p2-child', '', 0, '', 'p2-root')['ok']), 'nested categories: child assigned');
+ok(isset($controller->create('P2 Leaf', 'p2-leaf', '', 0, '', 'p2-child')['ok']), 'nested categories: third level assigned');
+writePost('p2-collision', ['slug' => 'p2-collision', 'title' => 'Collision test', 'category' => 'p2-root', 'status' => 'draft']);
+ok(isset($controller->create('P2 Collision', 'p2-collision', '', 0, '', 'p2-root')['error']), 'child category cannot take an existing article address');
+ok((new ContentManager($cfg))->postAddressTaken('p2-root', 'p2-child'), 'article cannot take the address of a child category');
+ok(isset($controller->create('P2 Other', 'p2-other', '')['ok']), 'nested categories: second root created');
+writePost('p2-child', [ 'title' => 'Collision test', 'category' => 'p2-other', 'status' => 'draft']);
+ok(isset($controller->save('p2-child', 'P2 Child', 'p2-child', '', 0, '', '', 'p2-other')['error']), 'moving a child into an occupied address fails');
+eq('p2-root', $cm->get('p2-child')['parent'], 'a rejected move preserves the existing parent');
+unlink(ROOT_DIR . '/content/posts/p2-collision.md');
+unlink(ROOT_DIR . '/content/posts/p2-child.md');
+ok($controller->delete('p2-other'), 'nested categories: independent root removed');
+
+eq(['p2-root', 'p2-child', 'p2-leaf'], $cm->lineage('p2-leaf'), 'nested categories: complete lineage');
+eq(['p2-root' => 0, 'p2-child' => 1, 'p2-leaf' => 2], $cm->hierarchy(['p2-leaf'], 'alpha'), 'nested categories: preorder includes ancestors');
+ok(isset($controller->save('p2-root', 'P2 Root', 'p2-root', '', 0, '', '', 'p2-leaf')['error']), 'nested categories: cyclic parent rejected');
+ok(!$controller->delete('p2-root'), 'nested categories: parent cannot be deleted with children');
+ok(isset($controller->save('p2-root', 'P2 Renamed', 'p2-renamed', '', 0, '', '', '')['ok']), 'nested categories: parent renamed');
+eq(['p2-renamed', 'p2-child', 'p2-leaf'], $cm->lineage('p2-leaf'), 'nested categories: rename preserves child links');
+ok($controller->delete('p2-leaf') && $controller->delete('p2-child') && $controller->delete('p2-renamed'), 'nested categories: empty branches may be removed');
+
 
 // ────────────────────────────────────────────────────────────
 section('ContentManager — расстановка (drag-and-drop): updatePostMeta, orderPostsBy');
@@ -1682,6 +1712,7 @@ if (class_exists('ZipArchive')) {
         'cache/stats-raw.log', 'cache/stats-raw.log.test.merging'] as $file) file_put_contents(ROOT_DIR . '/' . $file, 'fixture');
     DataFile::writeMigrating(ROOT_DIR . '/config', ['installed' => true, 'theme' => 'default', 'plugins' => ['p0-fixture']]);
     DataFile::write(ROOT_DIR . '/users/p0-archive-user.php', ['username' => 'p0-archive-user', 'remember' => [['selector' => 'test-only']]]);
+    $inquiryId = InquiryManager::create(['name' => 'Test', 'email' => 'test@example.invalid', 'message' => 'Backup test']);
     $snapshot = new BackupManager(['backups_dir' => $extBackups, 'backups_keep' => 0]);
     $result = $snapshot->create();
     $snapshotPath = $snapshot->path($result['file'] ?? '');
@@ -1692,6 +1723,7 @@ if (class_exists('ZipArchive')) {
         foreach (['index.php', 'admin/index.php', 'plugins/p0-fixture/plugin.php', 'system/logs/activity.log', 'cache/stats-raw.log', 'cache/stats-raw.log.test.merging'] as $entry) {
             ok($zip->locateName($entry) !== false, 'в полном снимке есть ' . $entry);
         }
+        ok($inquiryId !== null && $zip->locateName('system/inquiries/' . $inquiryId . '.php') !== false, 'полный снимок включает заявки');
         ok($zip->locateName('system/sessions/sess_test') === false, 'активные сессии исключены из архива');
         $archivedUser = json_decode(preg_replace('/^<\?php.*?\?>/s', '', $zip->getFromName('users/p0-archive-user.php')), true);
         eq([], $archivedUser['remember'], 'токены долговременного входа не возвращаются из архива');

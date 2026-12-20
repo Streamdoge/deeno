@@ -55,9 +55,9 @@ class RssManager
             $meta  = (new CategoryManager())->get($category);
             $title = ($meta['title'] !== '' ? $meta['title'] : $category) . ' — ' . $title;
             $desc  = $meta['description'] !== '' ? $meta['description'] : $desc;
-            $self  = $siteUrl . '/' . $category . '/rss.xml';
+            $self  = $siteUrl . (new CategoryManager())->urlPath($category) . 'rss.xml';
             $prefix = ContentManager::normalizePrefix($this->config['category_prefix'] ?? '');
-            $home  = $siteUrl . '/' . ($prefix !== '' ? $prefix . '/' : '') . $category . '/';
+            $home  = $siteUrl . (new CategoryManager())->urlPath($category, $prefix);
         } else {
             $posts = $this->cms->posts($limit);
             $self  = $siteUrl . '/rss.xml';

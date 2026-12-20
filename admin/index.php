@@ -207,6 +207,7 @@ if (!isDemoMode()) {
 if ($action === 'dashboard' && !isDemoMode()) {
     TrashManager::prune();
     MaterialDraft::prune();
+    InquiryManager::prune();
     $autoBackup = (new BackupManager($config))->runScheduled();
     if (isset($autoBackup['file'])) {
         activityLog('backup.created', (string)$autoBackup['file'], ['auto' => '1']);
@@ -274,6 +275,7 @@ $common    = [
     'adminLang' => $adminLang,
     'adminTheme' => $adminTheme,
     'demoMode'  => isDemoMode(),
+    'contactFormEnabled' => defined('DEENO_CONTACT_FORM'),
     'migrated'  => $migrated,
     'migrationError' => $migrationError,
     'autoBackupError' => (string)($autoBackup['error'] ?? ''),
@@ -304,6 +306,9 @@ $paletteActions = [
 if ($role !== 'author') {
     $paletteActions[] = ['title' => t('+ Новая страница'), 'url' => $adminBase . 'pages/new/', 'group' => t('Действия'), 'meta' => ''];
     $paletteActions[] = ['title' => t('Категории'), 'url' => $adminBase . 'categories/', 'group' => t('Действия'), 'meta' => ''];
+    if (defined('DEENO_CONTACT_FORM')) {
+        $paletteActions[] = ['title' => t('Заявки'), 'url' => $adminBase . 'inquiries/', 'group' => t('Действия'), 'meta' => ''];
+    }
 }
 $paletteActions[] = ['title' => t('Медиа'), 'url' => $adminBase . 'media/', 'group' => t('Действия'), 'meta' => ''];
 $paletteActions[] = ['title' => t('Корзина'), 'url' => $adminBase . 'trash/', 'group' => t('Действия'), 'meta' => ''];
@@ -340,6 +345,7 @@ $routes = [
     'settings'   => 'settings',
     'media'      => 'media',
     'activity'   => 'activity',
+    'inquiries'  => 'inquiries',
 ];
 if (isset($routes[$action])) {
     require __DIR__ . '/routes/' . $routes[$action] . '.php';

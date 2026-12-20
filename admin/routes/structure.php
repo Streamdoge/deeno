@@ -38,15 +38,16 @@ if ($action === 'structure') {
     }
 
     // Порядок разделов — как на сайте (Настройки → «Порядок разделов»)
-    $ordered = $categories->ordered(array_keys($grouped), (string)($config['category_order'] ?? 'alpha'));
+    $ordered = $categories->hierarchy(array_keys($grouped), (string)($config['category_order'] ?? 'alpha'));
 
     $tree = [];
-    foreach ($ordered as $slug) {
+    foreach ($ordered as $slug => $depth) {
         $items = $grouped[$slug] ?? [];
         $items = ContentManager::orderPostsBy($items, (string)($config['article_order'] ?? 'manual'));
         $meta = $categories->get($slug);
         $tree[] = [
-            'slug'  => $slug,
+            'slug'  => (string)$slug,
+            'depth' => $depth,
             'title' => $slug === Post::DEFAULT_CATEGORY ? t('Без категории') : $meta['title'],
             'posts' => $items,
         ];

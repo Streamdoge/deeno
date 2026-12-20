@@ -1301,6 +1301,121 @@ mark "Market: permanent delete removes material and history" test ! -d "$TMP/con
 check "Market: purged material cannot be restored" 403 -b "$JAR" -X POST "$BASE/admin/posts/recover/" --data-urlencode "csrf=$CSRF" --data-urlencode "id=$TRASH_ID"
 
 
+
+# P2 contact form: public submission, private inbox, expiry and disabled plugin.
+echo "Contact form:"
+php -r 'require $argv[1]."/system/DataFile.php"; DataFile::update($argv[1]."/config",fn($c)=>array_merge($c,["plugins"=>array_values(array_unique(array_merge($c["plugins"]??[],["contact-form"])))]));' "$TMP"
+cat > "$TMP/content/pages/contact-p2.md" <<'EOF'
+---
+title: Contact
+slug: contact-p2
+status: published
+---
+[contact-form]
+EOF
+curl -s "$BASE/contact-p2/" > "$TMP/contact-p2.html"
+mark "Contact form appears on a published page" grep -q 'data-contact-form' "$TMP/contact-p2.html"
+check "Cross-site inquiry rejected" 403 -X POST -H 'Origin: https://unrelated.invalid' "$BASE/_contact-form/submit/" --data-urlencode 'name=Visitor' --data-urlencode 'email=visitor@example.invalid' --data-urlencode 'message=Hello'
+check "Invalid inquiry rejected" 422 -X POST -H "Origin: $BASE" "$BASE/_contact-form/submit/" --data-urlencode 'name=Visitor' --data-urlencode 'email=invalid' --data-urlencode 'message=Hello'
+check "Honeypot submission ignored" 200 -X POST -H "Origin: $BASE" "$BASE/_contact-form/submit/" --data-urlencode 'website=spam'
+check "Valid inquiry submitted" 200 -X POST -H "Origin: $BASE" "$BASE/_contact-form/submit/" --data-urlencode 'name=P2 Visitor' --data-urlencode 'email=visitor@example.invalid' --data-urlencode 'message=P2 INQUIRY CONTENT'
+INQUIRY="$(find "$TMP/system/inquiries" -type f -name '*.php' | head -1)"
+ID="$(basename "$INQUIRY" .php)"
+mark "Contact form stores exactly one inquiry" test "$(find "$TMP/system/inquiries" -type f -name '*.php' | wc -l | tr -d ' ')" = 1
+check "Inquiry data file protected" 403 "$BASE/system/inquiries/$ID.php"
+curl -s -b "$JAR" "$BASE/admin/inquiries/?id=$ID" > "$TMP/inquiry-p2.html"
+mark "Admin inbox shows submitted content" grep -q 'P2 INQUIRY CONTENT' "$TMP/inquiry-p2.html"
+check "Editor can view inbox" 200 -b "$EDITOR_JAR" "$BASE/admin/inquiries/"
+check "Editor cannot delete inquiries" 403 -b "$EDITOR_JAR" -X POST "$BASE/admin/inquiries/delete/" --data-urlencode "csrf=$ROLE_CSRF" --data-urlencode "id=$ID"
+curl -s -b "$JAR" -o /dev/null -X POST "$BASE/admin/users/save/" --data-urlencode "csrf=$CSRF" --data-urlencode username=p1-editor --data-urlencode original_username=p1-editor --data-urlencode role=author --data-urlencode active=1 --data-urlencode display_name=Editor
+check "Author cannot view inbox" 403 -b "$EDITOR_JAR" "$BASE/admin/inquiries/"
+check "Delete inquiry requires CSRF" 403 -b "$JAR" -X POST "$BASE/admin/inquiries/delete/" --data-urlencode "id=$ID"
+mark "Inquiry expires after 90 days" php -r 'define("ROOT_DIR",$argv[1]);spl_autoload_register(fn($c)=>require ROOT_DIR."/system/$c.php");$time=time()-91*86400;$p=ROOT_DIR."/system/inquiries/".$time."-0123456789abcdef.php";DataFile::write($p,["time"=>$time]);InquiryManager::prune();exit(is_file($p)?1:0);' "$TMP"
+mark "Expired inquiry removed and current inquiry preserved" test -f "$INQUIRY"
+php -r 'require $argv[1]."/system/DataFile.php";DataFile::update($argv[1]."/config",fn($c)=>array_merge($c,["plugins"=>array_values(array_diff($c["plugins"]??[],["contact-form"]))]));' "$TMP"
+check "Disabled contact plugin no longer serves inbox" 404 -b "$JAR" "$BASE/admin/inquiries/"
+curl -s -b "$JAR" "$BASE/admin/" > "$TMP/inquiries-disabled.html"
+if grep -q 'href="/admin/inquiries/"' "$TMP/inquiries-disabled.html"; then
+    FAIL=$((FAIL+1)); printf '  ✗ Disabled contact plugin still visible\n'
+else
+    PASS=$((PASS+1)); printf '  ✓ Disabled contact plugin hidden\n'
+fi
+mark "Disabling contact plugin preserves inquiries" test -f "$INQUIRY"
+
+
+echo "Nested categories and canonical URLs:"
+cfgPatch '{"theme":"deeno-docs","post_prefix":"","category_prefix":"","homepage":"","posts_per_page":1,"cache_enabled":true}'
+php -r 'define("ROOT_DIR",$argv[1]);spl_autoload_register(fn($c)=>require ROOT_DIR."/system/$c.php");$c=new CategoryManager();$c->save("nested-docs","Docs","");$c->save("nested-install","Install","",0,"","","nested-docs");$c->save("nested-language","Language","",0,"","","nested-install");$c->save("nested-support","Support","");foreach(["article","second"] as $slug)file_put_contents(ROOT_DIR."/content/posts/nested-".$slug.".md",FrontmatterSerializer::serialize(["title"=>"Nested ".$slug,"slug"=>$slug,"category"=>"nested-language","status"=>"published","author"=>"admin","date"=>"2026-01-01"],"NESTED BODY ".$slug));file_put_contents(ROOT_DIR."/content/posts/nested-hidden.md",FrontmatterSerializer::serialize(["title"=>"Hidden nested","slug"=>"hidden","category"=>"nested-language","status"=>"draft","author"=>"admin"],"NESTED HIDDEN"));' "$TMP"
+OLD_TREE="/nested-docs/nested-install/nested-language"
+NEW_TREE="/nested-support/nested-install/nested-language"
+FINAL_TREE="/nested-help/nested-install/nested-language"
+redirectPath() {
+    curl -s -o /dev/null -D- "$BASE$1" | awk 'BEGIN{IGNORECASE=1} tolower($1)=="location:" {sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit}' | sed "s#^$BASE##"
+}
+check "Canonical nested article" 200 "$BASE$OLD_TREE/article/"
+check "Canonical nested category" 200 "$BASE$OLD_TREE/"
+check "Canonical nested pagination" 200 "$BASE$OLD_TREE/page/2/"
+check "Hidden nested article excluded" 404 "$BASE$OLD_TREE/hidden/"
+mark "Short article path redirects to nested path" test "$(redirectPath /nested-language/article/)" = "$OLD_TREE/article/"
+mark "Short category path redirects to nested path" test "$(redirectPath /nested-language/)" = "$OLD_TREE/"
+check "Nested RSS feed" 200 "$BASE$OLD_TREE/rss.xml"
+curl -s "$BASE/sitemap.xml" > "$TMP/nested-sitemap.xml"
+mark "Sitemap uses nested canonical article paths" grep -Fq "$BASE$OLD_TREE/article/" "$TMP/nested-sitemap.xml"
+curl -s "$BASE$OLD_TREE/article/" > "$TMP/nested-article.html"
+mark "Nested article renders full category breadcrumb" grep -Fq "$BASE/nested-docs/nested-install/" "$TMP/nested-article.html"
+
+categoryVersion() {
+    curl -s -b "$JAR" "$BASE/admin/categories/" | grep -oE 'name="version" value="[^"]+"' | head -1 | sed 's/.*value="//;s/"//'
+}
+changeCategory() {
+    curl -s -b "$JAR" -o /dev/null -D- -X POST "$BASE/admin/categories/save/" \
+      --data-urlencode "csrf=$CSRF" --data-urlencode "version=$(categoryVersion)" \
+      --data-urlencode "from=$1" --data-urlencode "title=$2" --data-urlencode "slug=$3" --data-urlencode "parent=$4" | tr -d '\r'
+}
+changeCategory nested-install 'Install' nested-install nested-support > "$TMP/nested-change"
+mark "Moving a branch succeeds" grep -q 'saved=1' "$TMP/nested-change"
+check "Nested article reachable in moved branch" 200 "$BASE$NEW_TREE/article/"
+mark "Original article redirects to moved branch" test "$(redirectPath "$OLD_TREE/article/")" = "$NEW_TREE/article/"
+mark "Original category redirects to moved branch" test "$(redirectPath "$OLD_TREE/")" = "$NEW_TREE/"
+mark "Original pagination redirects to moved branch" test "$(redirectPath "$OLD_TREE/page/2/")" = "$NEW_TREE/page/2/"
+mark "Original RSS redirects to moved branch" test "$(redirectPath "$OLD_TREE/rss.xml")" = "$NEW_TREE/rss.xml"
+changeCategory nested-support 'Help' nested-help '' > "$TMP/nested-change"
+mark "Renaming a parent succeeds" grep -q 'saved=1' "$TMP/nested-change"
+check "Descendant article after ancestor rename" 200 "$BASE$FINAL_TREE/article/"
+mark "Old link redirects in one hop after second move" test "$(redirectPath "$OLD_TREE/article/")" = "$FINAL_TREE/article/"
+mark "Intermediate link redirects after rename" test "$(redirectPath "$NEW_TREE/article/")" = "$FINAL_TREE/article/"
+changeCategory nested-help 'Help' nested-help nested-language > "$TMP/nested-change"
+mark "Cycle is rejected" grep -q 'error=1' "$TMP/nested-change"
+check "Cycle rejection preserves canonical article" 200 "$BASE$FINAL_TREE/article/"
+curl -s -b "$JAR" -o /dev/null -D- -X POST "$BASE/admin/categories/delete/" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "version=$(categoryVersion)" --data-urlencode 'from=nested-help' > "$TMP/nested-delete"
+mark "Parent deletion is rejected" grep -q 'error=1' "$TMP/nested-delete"
+cfgPatch '{"post_prefix":"blog","category_prefix":"category"}'
+check "Nested article with configured prefix" 200 "$BASE/blog$FINAL_TREE/article/"
+check "Nested category with configured prefix" 200 "$BASE/category$FINAL_TREE/"
+check "Nested prefixed pagination" 200 "$BASE/category$FINAL_TREE/page/2/"
+# The short pre-prefix links remain available and canonical.
+mark "Prefix-aware old article alias" test "$(redirectPath /nested-language/article/)" = "/blog$FINAL_TREE/article/"
+mark "Unprefixed nested article redirects to prefixed canonical" test "$(redirectPath "$FINAL_TREE/article/")" = "/blog$FINAL_TREE/article/"
+mark "Unprefixed nested category redirects to prefixed canonical" test "$(redirectPath "$FINAL_TREE/")" = "/category$FINAL_TREE/"
+MOVED_ARTICLE="/blog/nested-help/nested-install/article/"
+RENAMED_ARTICLE="/blog/nested-help/nested-install/article-renamed/"
+NESTED_VERSION="$(curl -s -b "$JAR" "$BASE/admin/structure/" | grep -oE 'data-version="[^"]+"' | head -1 | sed 's/.*value="//;s/^data-version="//;s/"//')"
+NESTED_MOVE="{\"version\":\"$NESTED_VERSION\",\"sections\":[{\"category\":\"nested-install\",\"posts\":[{\"file\":\"nested-article.md\",\"position\":0}]}]}"
+check "Reorder can move a nested article" 200 -b "$JAR" -X POST "$BASE/admin/reorder/" --data-urlencode "csrf=$CSRF" --data-urlencode "data=$NESTED_MOVE"
+check "Moved nested article is available" 200 "$BASE$MOVED_ARTICLE"
+mark "Reorder preserves previous nested URL" test "$(redirectPath "/blog$FINAL_TREE/article/")" = "$MOVED_ARTICLE"
+NESTED_EDIT="$(php -r 'echo hash_file("sha256",$argv[1]);' "$TMP/content/posts/nested-article.md")"
+curl -s -b "$JAR" -o /dev/null -D- -X POST "$BASE/admin/posts/save/" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode 'file=nested-article.md' --data-urlencode "edit_version=$NESTED_EDIT" \
+  --data-urlencode 'work_version=' --data-urlencode 'status=published' --data-urlencode 'title=Nested article' \
+  --data-urlencode 'slug=article-renamed' --data-urlencode 'category=nested-install' --data-urlencode 'content=NESTED BODY UPDATED' \
+  --data-urlencode 'date=2026-01-01' --data-urlencode 'author=admin' > "$TMP/nested-edit"
+mark "Nested article rename saved" grep -q 'saved=1' "$TMP/nested-edit"
+check "Renamed nested article is available" 200 "$BASE$RENAMED_ARTICLE"
+mark "Article redirect chain goes directly to final nested URL" test "$(redirectPath "/blog$FINAL_TREE/article/")" = "$RENAMED_ARTICLE"
+
+
 if grep -E 'PHP (Warning|Deprecated|Fatal error|Parse error|Notice)' "$TMP/server.log"; then
     FAIL=$((FAIL + 1)); printf '  \033[31m✗ PHP server diagnostics\033[0m\n'
 fi

@@ -8,7 +8,7 @@ rsync -a \
     --include='.htaccess' --include='.gitkeep' \
     --exclude='/content/posts/*' --exclude='/content/pages/*' --exclude='/content/revisions/*' --exclude='/content/trash/' --exclude='/content/working/' \
     --exclude='/media/*' --exclude='/cache/*' --exclude='/backups/*' --exclude='/users/*' \
-    --exclude='/system/logs/*' --exclude='/system/sessions/' \
+    --exclude='/system/inquiries/' --exclude='/system/inquiry-rate.php' --exclude='/system/logs/*' --exclude='/system/sessions/' \
     --exclude='/system/secret.key' --exclude='/system/security-data.php' --exclude='/system/security.json' \
     --exclude='/system/categories.php' --exclude='/system/categories.json' --exclude='/system/redirects.json' \
     --exclude='/system/plugin-data.php' --exclude='/system/plugin-data.json' --exclude='/system/config-before-*.php' \

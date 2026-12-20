@@ -36,6 +36,7 @@ class CategoryManager
             'title'       => (string)($meta['title'] ?? '') !== '' ? (string)$meta['title'] : $slug,
             'description' => (string)($meta['description'] ?? ''),
             'position'    => (int)($meta['position'] ?? 0),
+            'parent'      => (string)($meta['parent'] ?? ''),
             'icon'        => (string)($meta['icon'] ?? ''),
             'created'     => (string)($meta['created'] ?? ''),
             'modified'    => (string)($meta['modified'] ?? ''),
@@ -48,17 +49,18 @@ class CategoryManager
         return isset($this->all()[$slug]);
     }
 
-    public function save(string $slug, string $title, string $description, int $position = 0, string $icon = '', string $moveFrom = ''): bool
+    public function save(string $slug, string $title, string $description, int $position = 0, string $icon = '', string $moveFrom = '', ?string $parent = null): bool
     {
         unset(self::$maps[$this->base]);
-        return DataFile::update($this->base, function (array $all) use ($slug, $title, $description, $position, $icon, $moveFrom): array {
+        return DataFile::update($this->base, function (array $all) use ($slug, $title, $description, $position, $icon, $moveFrom, $parent): array {
             $now = date('c');
-            $existing = $all[$slug] ?? ($all[$moveFrom] ?? null);
-            if ($moveFrom !== '' && $moveFrom !== $slug) unset($all[$moveFrom]);
+            $all = $this->project($all, $moveFrom, $slug, $parent);
+            $existing = $all[$slug];
             $all[$slug] = [
                 'title'       => $title !== '' ? $title : $slug,
                 'description' => $description,
                 'position'    => $position,
+                'parent'      => $parent ?? (string)($existing['parent'] ?? ''),
                 'icon'        => $icon,
                 // created сохраняется от первой записи, modified обновляется всегда
                 'created'     => (string)($existing['created'] ?? $now),
@@ -95,6 +97,85 @@ class CategoryManager
         return array_map('strval', $slugs);
     }
 
+    /** Будущая карта разделов, используемая при проверке адресов до записи. */
+    public function project(array $all, string $from, string $to, ?string $parent): array
+    {
+        if ($to === '') {
+            unset($all[$from]);
+            return $all;
+        }
+        $existing = $all[$to] ?? ($all[$from] ?? []);
+        if ($from !== '' && $from !== $to) {
+            unset($all[$from]);
+            foreach ($all as &$category) {
+                if (($category['parent'] ?? '') === $from) $category['parent'] = $to;
+            }
+            unset($category);
+        }
+        if ($parent !== null && $parent !== '' && !isset($all[$parent])) {
+            $now = date('c');
+            $all[$parent] = ['title' => $parent, 'description' => '', 'position' => 0,
+                'parent' => '', 'icon' => '', 'created' => $now, 'modified' => $now];
+        }
+        $existing['parent'] = $parent ?? (string)($existing['parent'] ?? '');
+        $all[$to] = $existing;
+        return $all;
+    }
+
+    /** Родительские категории от корня до самой категории. */
+    public function lineage(string $slug, ?array $metadata = null): array
+    {
+        $metadata ??= $this->all();
+        $path = [];
+        $visited = [];
+        while ($slug !== '' && !isset($visited[$slug])) {
+            $visited[$slug] = true;
+            $path[] = $slug;
+            $slug = (string)($metadata[$slug]['parent'] ?? '');
+        }
+        return array_reverse($path);
+    }
+
+    public function urlPath(string $slug, string $prefix = '', ?array $metadata = null): string
+    {
+        $slug = $slug !== '' ? $slug : Post::DEFAULT_CATEGORY;
+        return '/' . ($prefix !== '' ? $prefix . '/' : '') . implode('/', $this->lineage($slug, $metadata)) . '/';
+    }
+
+    /** Порядок обхода дерева и глубина каждого раздела. */
+    public function hierarchy(array $slugs, string $mode): array
+    {
+        $all = [];
+        foreach ($slugs as $slug) {
+            foreach ($this->lineage((string)$slug) as $ancestor) {
+                $all[$ancestor] = true;
+            }
+        }
+        $byParent = [];
+        foreach ($this->ordered(array_keys($all), $mode) as $slug) {
+            $parent = $this->get($slug)['parent'];
+            $byParent[$parent][] = $slug;
+        }
+        $result = [];
+        $walk = function (string $slug, int $depth) use (&$walk, &$result, $byParent): void {
+            if (isset($result[$slug])) return;
+            $result[$slug] = $depth;
+            foreach ($byParent[$slug] ?? [] as $child) $walk($child, $depth + 1);
+        };
+        foreach ($byParent[''] ?? [] as $slug) $walk($slug, 0);
+        // Старые или повреждённые метаданные не должны скрывать категории.
+        foreach (array_keys($all) as $slug) $walk((string)$slug, 0);
+        return $result;
+    }
+
+    public function hasChildren(string $slug): bool
+    {
+        foreach ($this->all() as $meta) {
+            if (($meta['parent'] ?? '') === $slug) return true;
+        }
+        return false;
+    }
+
     /** Только позиция (для drag-and-drop): не трогает остальные поля и modified. */
     public function setPosition(string $slug, int $position): void
     {
@@ -120,7 +201,10 @@ class CategoryManager
     public function delete(string $slug): bool
     {
         unset(self::$maps[$this->base]);
-        return DataFile::update($this->base, function (array $all) use ($slug): array {
+        return DataFile::update($this->base, function (array $all) use ($slug): array|false {
+            foreach ($all as $category) {
+                if (($category['parent'] ?? '') === $slug) return false;
+            }
             unset($all[$slug]);
             return $all;
         });

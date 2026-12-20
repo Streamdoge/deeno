@@ -181,7 +181,7 @@
     function snapshot() {
       return Array.prototype.map.call(tree.querySelectorAll('.tree__section'), function (sec) {
         return { category: sec.getAttribute('data-category') || '', list: sec.querySelector('.tree__items'),
-          nodes: Array.prototype.slice.call(sec.querySelectorAll('.tree__link')).filter(function (node) { return !!node.dataset.file; }) };
+          nodes: Array.prototype.slice.call(sec.querySelector(':scope > .tree__items').querySelectorAll('.tree__link')).filter(function (node) { return !!node.dataset.file; }) };
       });
     }
 

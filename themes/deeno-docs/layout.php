@@ -12,7 +12,12 @@ $categoryManager = new CategoryManager();
 $postsByCat = ContentManager::documentationGroups($cms->posts(), $site->categoryOrder, $site->articleOrder);
 $sections = array_map('strval', array_keys($postsByCat));
 $docFlat = array_merge([], ...array_values($postsByCat));
-$activeSlug = isset($post) ? $post->slug : '';
+$activeFile = isset($post) ? $post->filePath : '';
+$sectionChildren = [];
+foreach ($sections as $section) {
+    $parent = $categoryManager->get($section)['parent'];
+    $sectionChildren[$parent][] = $section;
+}
 
 // Иконка пункта дерева: картинка (путь) или эмодзи/текст. Пусто — ничего.
 $renderIcon = function (string $ico) use ($e): string {
@@ -112,11 +117,17 @@ $tr = fn(string $s): string => $lang === 'en' ? ($trDict[$s] ?? $s) : $s;
       <?php if (!empty($docPages)): ?>
         <div class="tree__top">
           <?php foreach ($docPages as $pg): $u = $site->url . '/' . $pg->slug . '/'; ?>
-            <a class="tree__link tree__link--top<?= $pg->slug === $activeSlug ? ' active' : '' ?>" href="<?= $e($u) ?>"><?= $renderIcon($pg->icon) ?><span class="tree__label"><?= $e($pg->title) ?></span></a>
+            <a class="tree__link tree__link--top<?= $pg->filePath === $activeFile ? ' active' : '' ?>" href="<?= $e($u) ?>"><?= $renderIcon($pg->icon) ?><span class="tree__label"><?= $e($pg->title) ?></span></a>
           <?php endforeach; ?>
         </div>
       <?php endif; ?>
-      <?php foreach ($sections as $s): $sMeta = $categoryManager->get($s); ?>
+      <?php
+      $renderedSections = [];
+      $renderSection = function (string $s) use (&$renderSection, &$renderedSections, $categoryManager, $sectionChildren, $postsByCat, $activeFile, $e, $renderIcon): void {
+        if (isset($renderedSections[$s])) return;
+        $renderedSections[$s] = true;
+        $sMeta = $categoryManager->get($s);
+      ?>
         <div class="tree__section is-open" data-category="<?= $e($s) ?>">
           <button type="button" class="tree__toggle" aria-expanded="true">
             <svg class="tree__chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
@@ -125,11 +136,20 @@ $tr = fn(string $s): string => $lang === 'en' ? ($trDict[$s] ?? $s) : $s;
           </button>
           <div class="tree__items">
             <?php foreach ($postsByCat[$s] as $p): ?>
-              <a class="tree__link<?= $p->slug === $activeSlug ? ' active' : '' ?>" data-file="<?= $e(basename($p->filePath)) ?>" data-position="<?= (int)$p->position ?>" href="<?= $e($p->url()) ?>"><?= $renderIcon($p->icon) ?><span class="tree__label"><?= $e($p->title) ?></span></a>
+              <a class="tree__link<?= $p->filePath === $activeFile ? ' active' : '' ?>" data-file="<?= $e(basename($p->filePath)) ?>" data-position="<?= (int)$p->position ?>" href="<?= $e($p->url()) ?>"><?= $renderIcon($p->icon) ?><span class="tree__label"><?= $e($p->title) ?></span></a>
             <?php endforeach; ?>
           </div>
+          <?php if (!empty($sectionChildren[$s])): ?>
+            <div class="tree__children">
+              <?php foreach ($sectionChildren[$s] as $child) $renderSection($child); ?>
+            </div>
+          <?php endif; ?>
         </div>
-      <?php endforeach; ?>
+      <?php
+      };
+      foreach ($sectionChildren[''] ?? [] as $rootSection) $renderSection($rootSection);
+      foreach ($sections as $section) $renderSection($section);
+      ?>
     </nav>
 
     <div class="side__footer">

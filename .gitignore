@@ -24,6 +24,9 @@
 /system/redirects.json
 /system/plugin-data.php
 /system/plugin-data.lock
+/system/inquiries/
+/system/inquiry-rate.php
+/system/inquiry-rate.lock
 
 # ВАЖНО: защитные .htaccess этих папок ОБЯЗАНЫ попадать в дистрибутив
 # (строки «!…/.htaccess» ниже). Без них на Apache-хостинге открыты /backups/,

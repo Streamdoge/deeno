@@ -1,0 +1,18 @@
+.deeno-contact { display: grid; gap: 16px; max-width: 560px; margin: 24px 0; }
+.deeno-contact label { display: grid; gap: 6px; color: var(--steel, var(--mid-gray, inherit)); font-size: .9em; }
+.deeno-contact input, .deeno-contact textarea {
+  width: 100%; padding: 10px 12px; box-sizing: border-box;
+  background: var(--paper, transparent); color: var(--ink, inherit);
+  border: 1px solid var(--line-2, var(--hairline, #d1d5db));
+  border-radius: var(--radius, 6px); font: inherit;
+}
+.deeno-contact input:focus, .deeno-contact textarea:focus { outline: 2px solid var(--accent, #4f6ef7); outline-offset: 1px; }
+.deeno-contact textarea { resize: vertical; }
+.deeno-contact button {
+  justify-self: start; padding: 10px 18px; border: 0;
+  border-radius: var(--radius, 6px); color: #fff;
+  background: var(--accent, #4f6ef7); font: inherit; cursor: pointer;
+}
+.deeno-contact button:disabled { opacity: .6; cursor: wait; }
+.deeno-contact__status { margin: 0; }
+.deeno-contact__status.is-error { color: #dc2626; }

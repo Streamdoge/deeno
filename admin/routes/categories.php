@@ -30,7 +30,7 @@ if ($action === 'categories') {
         $description = trim((string)($_POST['description'] ?? ''));
         $position    = (int)($_POST['position'] ?? 0);
         $icon        = trim((string)($_POST['icon'] ?? ''));
-        $result      = $catController->create($title, $slug, $description, $position, $icon);
+        $result      = $catController->create($title, $slug, $description, $position, $icon, (string)($_POST['parent'] ?? ''));
         if (!isset($result['error'])) {
             activityLog('category.saved', $slug !== '' ? $slug : $title, ['new' => '1']);
         }
@@ -51,7 +51,7 @@ if ($action === 'categories') {
         $description = trim((string)($_POST['description'] ?? ''));
         $position    = (int)($_POST['position'] ?? 0);
         $icon        = trim((string)($_POST['icon'] ?? ''));
-        $result      = $catController->save($from, $title, $slug, $description, $position, $icon, (string)($_POST['merge_target'] ?? ''));
+        $result      = $catController->save($from, $title, $slug, $description, $position, $icon, (string)($_POST['merge_target'] ?? ''), isset($_POST['parent']) ? (string)$_POST['parent'] : null);
         if (!isset($result['error'])) {
             // Смена ссылки — это переименование категории и 301 на сайте,
             // поэтому в журнале видно оба слага

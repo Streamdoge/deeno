@@ -32,7 +32,7 @@ $statuses = statusLabels();
        data-manual-posts="<?= $manualPosts ? '1' : '0' ?>"
        data-manual-sections="<?= $manualSections ? '1' : '0' ?>">
     <?php foreach ($tree as $section): ?>
-      <div class="card structure__section" data-category="<?= e($section['slug']) ?>">
+      <div class="card structure__section"<?= !empty($section['depth']) ? ' style="margin-inline-start:min(25%,' . ((int)$section['depth'] * 24) . 'px)"' : '' ?> data-category="<?= e($section['slug']) ?>">
         <div class="structure__head">
           <?= icon('tag') ?>
           <h2 class="card__title structure__title"><?= e($section['title']) ?></h2>

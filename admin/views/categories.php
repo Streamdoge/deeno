@@ -29,6 +29,7 @@ $visibleCategories = array_filter(
     fn($slug) => (string)$slug !== Post::DEFAULT_CATEGORY,
     ARRAY_FILTER_USE_KEY
 );
+$parents = array_fill_keys(array_column($visibleCategories, 'parent'), true);
 ?>
 <div class="card">
 <?php if (empty($visibleCategories)): ?>
@@ -48,9 +49,9 @@ $visibleCategories = array_filter(
       <?php foreach ($visibleCategories as $slug => $cat): ?>
         <tr>
           <td class="table__title">
-            <a href="<?= e($adminBase) ?>posts/?category=<?= e(urlencode((string)$slug)) ?>"><?= e($cat['title']) ?></a>
+            <a href="<?= e($adminBase) ?>posts/?category=<?= e(urlencode((string)$slug)) ?>"<?= !empty($cat['depth']) ? ' style="padding-inline-start:' . (min(8, (int)$cat['depth']) * 20) . 'px"' : '' ?>><?= e($cat['title']) ?></a>
           </td>
-          <td class="muted"><?= e((string)$slug) ?></td>
+          <td class="muted" style="overflow-wrap:anywhere;"><?= e((string)($cat['path'] ?? $slug)) ?></td>
           <td class="muted"><?= $cat['description'] !== '' ? e(mb_strimwidth($cat['description'], 0, 80, '…')) : '—' ?></td>
           <td class="muted"><?= (int)$cat['count'] ?></td>
           <td class="table__actions">
@@ -59,10 +60,11 @@ $visibleCategories = array_filter(
                     data-title="<?= e($cat['title']) ?>"
                     data-description="<?= e($cat['description']) ?>"
                     data-position="<?= (int)($cat['position'] ?? 0) ?>"
+                    data-parent="<?= e((string)($cat['parent'] ?? '')) ?>"
                     data-icon="<?= e((string)($cat['icon'] ?? '')) ?>"><?= icon('pen') ?></button>
             <button class="btn btn--small btn--danger js-category-delete" aria-label="<?= e(t('Удалить')) ?>"
                     data-slug="<?= e((string)$slug) ?>"
-                    data-title="<?= e($cat['title']) ?>"><?= icon('trash') ?></button>
+                    data-title="<?= e($cat['title']) ?>"<?= isset($parents[$slug]) ? ' disabled title="' . e(t('Сначала переместите или удалите вложенные категории.')) . '"' : '' ?>><?= icon('trash') ?></button>
           </td>
         </tr>
       <?php endforeach; ?>
@@ -89,6 +91,15 @@ $visibleCategories = array_filter(
       <label class="field">
         <span class="field__label"><?= e(t('Ссылка')) ?></span>
         <input type="text" name="slug" id="category-edit-slug" required>
+      </label>
+      <label class="field">
+        <span class="field__label"><?= e(t('Родительская категория')) ?></span>
+        <select name="parent" id="category-edit-parent">
+          <option value=""><?= e(t('Нет')) ?></option>
+          <?php foreach ($visibleCategories as $parentSlug => $parentCat): ?>
+            <option value="<?= e((string)$parentSlug) ?>" data-lineage="<?= e(json_encode((new CategoryManager())->lineage((string)$parentSlug), JSON_UNESCAPED_UNICODE)) ?>"><?= str_repeat('— ', (int)($parentCat['depth'] ?? 0)) ?><?= e($parentCat['title']) ?></option>
+          <?php endforeach; ?>
+        </select>
       </label>
       <label class="field">
         <span class="field__label"><?= e(t('Описание')) ?></span>

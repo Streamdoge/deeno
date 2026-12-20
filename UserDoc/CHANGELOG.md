@@ -3,6 +3,24 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] — 2026-12-21
+
+### Added
+
+- **Nested categories.** Group sections into a hierarchy, use nested URLs and
+  automatically redirect old category, article and RSS addresses when a branch is
+  moved or renamed. The documentation theme shows collapsible nested navigation
+  and a complete breadcrumb trail.
+- **Contact form plugin.** Add a form with `[contact-form]` in a post or page.
+  Submissions appear under Clients → Inquiries, can trigger email notifications,
+  and are automatically removed after 90 days. The admin section appears only
+  while the plugin is enabled. Full site snapshots include inquiries.
+
+### Changed
+
+- Keep category ordering consistent across the admin tree and documentation theme.
+- Prevent category moves and publication when their new addresses would conflict.
+
 ## [1.2.1] — 2026-12-21
 
 ### Changed

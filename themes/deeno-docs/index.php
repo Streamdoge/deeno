@@ -32,6 +32,13 @@ $secList = array_values(array_filter($secList, fn($slug) => !empty($byCat[$slug]
     <?php if (!empty($categoryDescription)): ?>
       <p class="doc__lead"><?= $e($categoryDescription) ?></p>
     <?php endif; ?>
+    <?php if (!empty($category) && !empty($sectionChildren[$category])): ?>
+      <ul class="doc-list">
+        <?php foreach ($sectionChildren[$category] as $child): ?>
+          <li><a href="<?= $e($site->categoryUrl($child)) ?>"><?= $e($categoryManager->get($child)['title']) ?></a></li>
+        <?php endforeach; ?>
+      </ul>
+    <?php endif; ?>
     <ul class="doc-list">
       <?php foreach ($posts as $p): ?>
         <li><a href="<?= $e($p->url()) ?>"><?= $e($p->title) ?></a></li>

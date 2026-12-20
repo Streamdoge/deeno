@@ -23,11 +23,12 @@ the entire site stays on your own hosting.
 
 ## What's inside
 
-- Posts, static pages, categories, tags and a drag-and-drop site structure.
+- Posts, static pages, nested categories, tags and a drag-and-drop site structure.
 - A Markdown editor with live preview, media library, custom fields and revision history.
 - Drafts, working revisions of published content, review links and a 30-day trash.
 - Full-text search, SEO, RSS, sitemap, statistics and built-in file caching.
 - User roles, complete site backups, themes and plugins.
+- Contact form with an inbox in the admin panel and email notifications.
 - Light and dark admin themes.
 
 Six bundled themes cover personal blogs, news, magazines and documentation.
@@ -65,7 +66,7 @@ To update, create and download a full site backup first, then follow the
   <img src="docs/screenshot2.png" alt="deeno post editor" width="860">
 </p>
 <p align="center">
-  <img src="docs/screenshot3.png" alt="deeno site structure" width="860">
+  <img src="docs/screenshot3.png" alt="deeno documentation with nested categories" width="860">
 </p>
 
 ## Documentation

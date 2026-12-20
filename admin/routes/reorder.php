@@ -94,6 +94,7 @@ if ($action === 'reorder' && $isPost) {
     foreach ($posts as $file => $post) {
         $cat = $planned[$file]['category'] ?? $post->category;
         $cat = $cat !== '' ? $cat : Post::DEFAULT_CATEGORY;
+        if (isset($planned[$file]['category']) && $catMgr->get($post->slug)['parent'] === $cat) $failure();
         $address = $cat . '/' . $post->slug;
         if (isset($addresses[$address]) && (isset($planned[$file]['category']) || isset($planned[$addresses[$address]]['category']))) {
             $failure();
@@ -114,10 +115,9 @@ if ($action === 'reorder' && $isPost) {
         $post = $posts[$file];
         $oldCat = $post->category !== '' ? $post->category : Post::DEFAULT_CATEGORY;
         $newCat = $meta['category'] !== '' ? $meta['category'] : Post::DEFAULT_CATEGORY;
-        $head = '/' . ($prefix !== '' ? $prefix . '/' : '');
-        $to = $head . $newCat . '/' . $post->slug . '/';
-        $links[$head . $oldCat . '/' . $post->slug . '/'] = $to;
-        if ($prefix !== '') $links['/' . $oldCat . '/' . $post->slug . '/'] = $to;
+        $to = $catMgr->urlPath($newCat, $prefix) . $post->slug . '/';
+        $links[$catMgr->urlPath($oldCat, $prefix) . $post->slug . '/'] = $to;
+        if ($prefix !== '') $links[$catMgr->urlPath($oldCat) . $post->slug . '/'] = $to;
     }
     $ok = $redirects->addMany($links, function () use ($planned, $posts, $originals, $cms, $catMgr, $positions): bool {
         $written = [];

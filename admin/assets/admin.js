@@ -1546,6 +1546,7 @@ function dnLookup(modal, input, kind, render, extra) {
   var ceSlug    = document.getElementById('category-edit-slug');
   var ceDescription = document.getElementById('category-edit-description');
   var cePosition = document.getElementById('category-edit-position');
+  var ceParent = document.getElementById('category-edit-parent');
   var ceIcon = document.getElementById('category-edit-icon');
   wirePreview('category-edit-icon', 'category-edit-icon-preview');
   if (ceModal && ceForm) {
@@ -1576,12 +1577,20 @@ function dnLookup(modal, input, kind, render, extra) {
       merge.value = target;
     });
 
+    function ceSetParent(slug, parent) {
+      if (!ceParent) return;
+      Array.from(ceParent.options).forEach(function (option) {
+        option.disabled = !!slug && !!option.dataset.lineage && JSON.parse(option.dataset.lineage).includes(slug);
+      });
+      ceParent.value = parent || '';
+    }
     document.querySelectorAll('.js-category-edit').forEach(function (btn) {
       btn.addEventListener('click', function () {
         ceForm.action = ceForm.dataset.saveUrl;
         ceHeading.textContent = dnT('Редактировать категорию');
         ceHint.hidden = false;
         ceFrom.value = btn.dataset.slug || '';
+        ceSetParent(ceFrom.value, btn.dataset.parent);
         ceTitle.value = btn.dataset.title || '';
         ceSlug.value = btn.dataset.slug || '';
         ceDescription.value = btn.dataset.description || '';
@@ -1597,6 +1606,7 @@ function dnLookup(modal, input, kind, render, extra) {
         ceHeading.textContent = dnT('Новая категория');
         ceHint.hidden = true;
         ceFrom.value = '';
+        ceSetParent('', '');
         ceTitle.value = '';
         ceSlug.value = '';
         ceDescription.value = '';

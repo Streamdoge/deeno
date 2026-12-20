@@ -15,9 +15,7 @@ class CategoryController
     private CategoryManager $meta;
 
     /**
-     * $config нужен только для приставки адресов при записи 301-редиректов;
-     * по умолчанию пуст — вызовы, которым нужен лишь список категорий,
-     * ничего не передают.
+     * $config определяет порядок разделов и приставки адресов при записи редиректов.
      */
     public function __construct(private ContentManager $cms, private array $config = [])
     {
@@ -45,30 +43,41 @@ class CategoryController
                 'title'       => $meta['title'],
                 'description' => $meta['description'],
                 'position'    => $meta['position'],
+                'parent'      => $meta['parent'],
+                'path'        => trim($this->meta->urlPath((string)$slug, ContentManager::normalizePrefix($this->config['category_prefix'] ?? '')), '/'),
                 'icon'        => $meta['icon'],
                 'created'     => $meta['created'],
                 'modified'    => $meta['modified'],
                 'count'       => $count,
             ];
         }
-        return $result;
+        $ordered = [];
+        foreach ($this->meta->hierarchy(array_keys($result), (string)($this->config['category_order'] ?? 'alpha')) as $slug => $depth) {
+            if (isset($result[$slug])) $ordered[$slug] = $result[$slug] + ['depth' => $depth];
+        }
+        return $ordered;
     }
 
     /**
      * Завести новую категорию без единого поста (только метаданные).
      * Возвращает ['error' => true] или ['ok' => true].
      */
-    public function create(string $title, string $slugRaw, string $description, int $position = 0, string $icon = ''): array
+    public function create(string $title, string $slugRaw, string $description, int $position = 0, string $icon = '', string $parent = ''): array
     {
         $slug = Slugger::make($slugRaw);
         if (!SiteLock::acquire()) return ['error' => true];
         try {
             $fresh = new ContentManager($this->config);
+            $categories = (new CategoryController($fresh, $this->config))->all();
+            if (!$this->validParent($parent, $categories, $slug)) return ['error' => true];
+            if ($parent !== '' && ($slug === Post::DEFAULT_CATEGORY || $fresh->postBySlug($parent, $slug) !== null)) return ['error' => true];
+            $newMap = $this->meta->project($this->meta->all(), '', $slug, $parent);
+            if ($this->conflictsWithPage($fresh, $this->meta->urlPath($slug, '', $newMap))) return ['error' => true];
             if ($slug === '' || ContentManager::reservedSegment($slug, $this->config, true)
-                || $fresh->page($slug) !== null || isset((new CategoryController($fresh, $this->config))->all()[$slug])) {
+                || $fresh->page($slug) !== null || isset($categories[$slug])) {
                 return ['error' => true];
             }
-            return $this->meta->save($slug, $title, $description, $position, $icon)
+            return $this->meta->save($slug, $title, $description, $position, $icon, '', $parent)
                 ? ['ok' => true] : ['error' => true];
         } finally {
             SiteLock::release();
@@ -80,7 +89,7 @@ class CategoryController
      * изменилась, переименование/объединение по всем постам.
      * Возвращает ['error' => true] или ['ok' => true].
      */
-    public function save(string $from, string $title, string $slugRaw, string $description, int $position = 0, string $icon = '', string $mergeTarget = ''): array
+    public function save(string $from, string $title, string $slugRaw, string $description, int $position = 0, string $icon = '', string $mergeTarget = '', ?string $parent = null): array
     {
         $to = Slugger::make($slugRaw);
         if (!SiteLock::acquire()) return ['error' => true];
@@ -94,8 +103,15 @@ class CategoryController
             if (!isset($fresh[$from]) || ($from !== $to && isset($fresh[$to]) && $mergeTarget !== $to)) {
                 return ['error' => true];
             }
-            $commit = fn(): bool => $this->meta->save($to, $title, $description, $position, $icon, $from);
-            $ok = $to === $from ? $commit() : $this->reassignPosts($from, $to, $commit);
+            if ($from !== $to && isset($fresh[$to])) {
+                if (in_array($from, $this->meta->lineage($to), true)) return ['error' => true];
+                $parent = $fresh[$to]['parent'];
+            }
+            $parent ??= $fresh[$from]['parent'];
+            if (!$this->validParent($parent, $fresh, $from, $to)) return ['error' => true];
+            $commit = fn(): bool => $this->meta->save($to, $title, $description, $position, $icon, $from, $parent);
+            $samePath = $to === $from && $parent === $fresh[$from]['parent'];
+            $ok = $samePath ? $commit() : $this->reassignPosts($from, $to, $commit, $parent);
             return $ok ? ['ok' => true] : ['error' => true];
         } finally {
             SiteLock::release();
@@ -107,6 +123,7 @@ class CategoryController
     {
         if (!SiteLock::acquire()) return false;
         try {
+            if ($this->meta->hasChildren($slug)) return false;
             if ($slug === Post::DEFAULT_CATEGORY || !isset((new CategoryController(new ContentManager($this->config), $this->config))->all()[$slug])) return false;
             return $this->reassignPosts($slug, '', fn(): bool => $this->meta->delete($slug));
         } finally {
@@ -114,14 +131,54 @@ class CategoryController
         }
     }
 
-    /**
-     * Переписать поле category во всех постах с $from на $to для всех постов.
-     * $to === '' — сброс к дефолтной категории (blog).
-     */
-    private function reassignPosts(string $from, string $to, callable $commit): bool
+    private function validParent(string $parent, array $categories, string $from, string $to = ''): bool
+    {
+        if ($parent === '') return true;
+        if ($from === Post::DEFAULT_CATEGORY || $to === Post::DEFAULT_CATEGORY) return false;
+        if ($parent === Post::DEFAULT_CATEGORY || !isset($categories[$parent])) return false;
+        $lineage = $this->meta->lineage($parent);
+        return !in_array($from, $lineage, true) && !in_array($to, $lineage, true);
+    }
+
+    /** Двухсегментные адреса старых статических страниц тоже сохраняются. */
+    private function conflictsWithPage(ContentManager $cms, string $path): bool
+    {
+        $parts = explode('/', trim($path, '/'));
+        return count($parts) === 2 && $cms->page(implode('-', $parts)) !== null;
+    }
+
+    /** Перемещение дерева и переименование: сначала проверяем будущие адреса. */
+    private function reassignPosts(string $from, string $to, callable $commit, ?string $parent = null): bool
     {
         $dir = $this->cms->postsDir();
         $target = $to !== '' ? $to : Post::DEFAULT_CATEGORY;
+        $before = $this->meta->all();
+        $after = $this->meta->project($before, $from, $to, $parent);
+        $prefix = ContentManager::normalizePrefix($this->config['post_prefix'] ?? '');
+        $categoryPrefix = ContentManager::normalizePrefix($this->config['category_prefix'] ?? '');
+        $fresh = new ContentManager($this->config);
+        $categories = $fresh->adminPostCounts() + $before;
+        $categories[$from] ??= true;
+
+        // Меняются адреса самого раздела, всех его потомков и их лент.
+        $links = [];
+        foreach (array_keys($categories) as $slug) {
+            $slug = (string)$slug;
+            if ($slug === $from && $to === '') continue;
+            $next = $slug === $from ? $target : $slug;
+            $oldBare = $this->meta->urlPath($slug, '', $before);
+            $newBare = $this->meta->urlPath($next, '', $after);
+            if ($oldBare === $newBare) continue;
+            if ($this->conflictsWithPage($fresh, $newBare)) return false;
+            $oldUrl = $this->meta->urlPath($slug, $categoryPrefix, $before);
+            $newUrl = $this->meta->urlPath($next, $categoryPrefix, $after);
+            $links[$oldUrl] = $newUrl;
+            $links[$oldBare] = $newUrl;
+            $links['/' . $slug . '/'] = $newUrl;
+            $links['/' . $slug . '/rss.xml/'] = $newBare . 'rss.xml/';
+            $links[$oldBare . 'rss.xml/'] = $newBare . 'rss.xml/';
+        }
+
         $changes = [];
         $addresses = [];
         foreach (glob($dir . '*.md') ?: [] as $path) {
@@ -136,28 +193,31 @@ class CategoryController
                 $slug = preg_replace('/^\d{4}-\d{2}-\d{2}-/', '', basename($path, '.md'));
             }
             $next = $current === $from ? $target : $current;
-            if ($next === $target) {
-                if (isset($addresses[$slug])) return false;
-                $addresses[$slug] = true;
+            $oldUrl = $this->meta->urlPath($current, $prefix, $before) . $slug . '/';
+            $newUrl = $this->meta->urlPath($next, $prefix, $after) . $slug . '/';
+            $moved = $oldUrl !== $newUrl;
+            if (isset($addresses[$newUrl]) && ($moved || $addresses[$newUrl])) return false;
+            $addresses[$newUrl] = $moved;
+
+            // Подраздел и статья с одинаковым слагом в одном разделе
+            // получили бы один и тот же адрес (в том числе без приставок).
+            if (($after[$slug]['parent'] ?? '') === $next
+                && ($moved || ($before[$slug]['parent'] ?? '') !== $current)) return false;
+
+            if ($moved) {
+                $oldBare = $this->meta->urlPath($current, '', $before) . $slug . '/';
+                $newBare = $this->meta->urlPath($next, '', $after) . $slug . '/';
+                if ($oldBare !== $newBare && $this->conflictsWithPage($fresh, $newBare)) return false;
+                $links[$oldUrl] = $newUrl;
+                $links[$this->meta->urlPath($current, '', $before) . $slug . '/'] = $newUrl;
+                $links['/' . $current . '/' . $slug . '/'] = $newUrl;
             }
-            if ($current !== $from) continue;
+            if ($current !== $from || $from === $to) continue;
             if (!is_writable($path) || !is_writable($dir)) return false;
             $meta['category'] = $to;
-            $changes[$path] = ['raw' => $raw, 'content' => FrontmatterSerializer::serialize($meta, $parsed['body']), 'meta' => $meta, 'slug' => $slug];
+            $changes[$path] = ['raw' => $raw, 'content' => FrontmatterSerializer::serialize($meta, $parsed['body']), 'meta' => $meta];
         }
 
-        $links = [];
-        $prefix = ContentManager::normalizePrefix($this->config['post_prefix'] ?? '');
-        $head = '/' . ($prefix !== '' ? $prefix . '/' : '');
-        foreach ($changes as $change) {
-            $slug = $change['slug'];
-            $oldUrl = $head . $from . '/' . $slug . '/';
-            $newUrl = $head . $target . '/' . $slug . '/';
-            if ($oldUrl === $newUrl) continue;
-            $links[$oldUrl] = $newUrl;
-            $bare = '/' . $from . '/' . $slug . '/';
-            if ($bare !== $oldUrl && $bare !== $newUrl) $links[$bare] = $newUrl;
-        }
         $ok = (new RedirectManager())->addMany($links, function () use ($changes, $commit): bool {
             $written = [];
             foreach ($changes as $path => $change) {

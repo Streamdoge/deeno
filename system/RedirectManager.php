@@ -8,8 +8,6 @@ declare(strict_types=1);
  */
 class RedirectManager
 {
-    private const MAX_ENTRIES = 500;
-
     private string $file;
 
     public function __construct()
@@ -22,8 +20,16 @@ class RedirectManager
     public function find(string $path): ?string
     {
         $map    = $this->load();
-        $target = $map[$this->normalize($path)] ?? null;
-        return is_string($target) ? $target : null;
+        $path = $this->normalize($path);
+        $target = $map[$path] ?? null;
+        if (is_string($target)) return $target;
+        // При переносе раздела все его ранее выданные страницы списка
+        // переходят вместе с ним, без отдельной записи на каждый номер.
+        if (preg_match('~^(.+/)page/(\d+)/$~D', $path, $match)) {
+            $target = $map[$match[1]] ?? null;
+            if (is_string($target)) return rtrim($target, '/') . '/page/' . $match[2] . '/';
+        }
+        return null;
     }
 
     /** Добавить редирект old → new (с расплетением цепочек и защитой от циклов). */
@@ -55,7 +61,6 @@ class RedirectManager
                 $map[$old] = $new;
                 unset($map[$new]);
             }
-            $map = array_slice($map, -self::MAX_ENTRIES, null, true);
             $json = json_encode($map, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             if ($json === false || !DataFile::writeText($this->file, $json)) return false;
             if ($commit === null || $commit()) return true;

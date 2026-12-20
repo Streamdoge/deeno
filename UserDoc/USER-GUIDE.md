@@ -42,7 +42,7 @@ Replace the code, keep your data:
 - **Leave alone:** `config.php`, `users/`, `content/` (posts, pages, revision history, working versions and trash), `media/`, `cache/`, `backups/`, `system/secret.key`,
   `system/security-data.php`, `system/security.json`, `system/categories.php`, `system/categories.json`,
   `system/redirects.json`, `system/plugin-data.php`, `system/plugin-data.json`, `system/logs/`,
-  `system/sessions/`
+  `system/sessions/`, `system/inquiries/`
 
 Overwriting any of those loses real data: `plugin-data.php` holds every plugin's
 settings, `categories.php` your category names, `redirects.json` the 301s created
@@ -296,6 +296,14 @@ that posts link to.
 
 ## Categories
 
+Choose a parent category when creating or editing a section. Categories can be
+nested at several levels. Their URLs follow the hierarchy, for example
+`/documentation/installation/php/` for an article named `php` inside the
+`installation` section. Moving or renaming a category automatically redirects its
+previous address and the previous addresses of its descendant sections and articles.
+A category with subcategories must be emptied before it can be deleted. Category
+slugs remain unique across the site.
+
 **Categories** — a separate admin section (admin and editor roles). A category is more
 than a post label: it has a **Title** (human-readable, shown on the site), a **Slug**
 (part of the URL) and a **Description** (text under the heading of the category's
@@ -442,10 +450,23 @@ recoverable; if the plugin was enabled, it's turned off automatically).
 
 For writing your own plugins, see [PLUGINS.md](PLUGINS.md).
 
+### Contact form
+
+Enable **Contact form** in Plugins, then add `[contact-form]` on a separate line in
+a post or static page. The form uses the active theme's colors and appearance.
+
+New submissions appear in **Clients → Inquiries**. Administrators and editors can
+read them and reply by email. Administrators can remove inquiries, and deeno
+automatically expires them after 90 days. If you enter an address in the plugin
+settings, deeno also attempts to send an email notification when a submission arrives.
+The inquiry is saved independently of email delivery. Disabling the plugin hides the
+Clients menu and prevents submissions until it is enabled again.
+
+
 ## Backups
 
 **Backups → Create backup** creates a complete ZIP snapshot of the site: posts, pages,
-revision history, media, users, configuration, statistics, themes, plugins and the CMS code.
+revision history, media, users, configuration, statistics, contact inquiries, themes, plugins and the CMS code.
 Each new archive is checked against its file manifest (`deeno-backup-manifest.json`).
 Active sessions, persistent login tokens, temporary caches and earlier archives do not
 need to be restored. Keep a downloaded copy outside the web server.

@@ -40,6 +40,11 @@ $uiTheme = ($adminTheme ?? 'light') === 'dark' ? 'dark' : 'light';
     <nav class="sidebar__nav">
       <a href="<?= e($adminBase) ?>" class="<?= $action === 'dashboard' ? 'active' : '' ?>"><?= icon('grid') ?><?= e(t('Обзор')) ?></a>
 
+      <?php if (!empty($contactFormEnabled) && ($user['role'] ?? '') !== 'author'): ?>
+        <span class="sidebar__group"><?= e(t('Клиенты')) ?></span>
+        <a href="<?= e($adminBase) ?>inquiries/" class="<?= $action === 'inquiries' ? 'active' : '' ?>"><?= icon('mail') ?><?= e(t('Заявки')) ?></a>
+      <?php endif; ?>
+
       <span class="sidebar__group"><?= e(t('Контент')) ?></span>
       <a href="<?= e($adminBase) ?>posts/" class="<?= $action === 'posts' ? 'active' : '' ?>"><?= icon('pen') ?><?= e(t('Посты')) ?><span class="sidebar__count"><?= (int)($navCounts['posts'] ?? 0) ?></span></a>
       <?php if (($user['role'] ?? '') !== 'author'): ?>

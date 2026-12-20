@@ -199,7 +199,7 @@ if ($curCategory !== '' && !isset($categoryOptions[$curCategory])) {
           <span class="field__label"><?= e(t('Категория')) ?></span>
           <select name="category">
             <?php foreach ($categoryOptions as $slug => $cat): $slug = (string)$slug; ?>
-              <option value="<?= e((string)$slug) ?>" <?= ($curCategory === (string)$slug || ($curCategory === '' && $slug === Post::DEFAULT_CATEGORY)) ? 'selected' : '' ?>><?= e((string)($cat['title'] ?? $slug)) ?></option>
+              <option value="<?= e((string)$slug) ?>" <?= ($curCategory === (string)$slug || ($curCategory === '' && $slug === Post::DEFAULT_CATEGORY)) ? 'selected' : '' ?>><?= str_repeat('— ', (int)($cat['depth'] ?? 0)) ?><?= e((string)($cat['title'] ?? $slug)) ?></option>
             <?php endforeach; ?>
           </select>
         </label>

@@ -161,8 +161,7 @@ class Post
         $base = rtrim($this->siteUrl, '/');
         if ($this->isPage) return $base . '/' . $this->slug . '/';
         $cat = $this->category !== '' ? $this->category : self::DEFAULT_CATEGORY;
-        $prefix = $this->postPrefix !== '' ? $this->postPrefix . '/' : '';
-        return $base . '/' . $prefix . $cat . '/' . $this->slug . '/';
+        return $base . (new CategoryManager())->urlPath($cat, $this->postPrefix) . $this->slug . '/';
     }
 
     /**
@@ -173,8 +172,7 @@ class Post
     public function categoryUrl(): string
     {
         $cat = $this->category !== '' ? $this->category : self::DEFAULT_CATEGORY;
-        $prefix = $this->categoryPrefix !== '' ? $this->categoryPrefix . '/' : '';
-        return rtrim($this->siteUrl, '/') . '/' . $prefix . $cat . '/';
+        return rtrim($this->siteUrl, '/') . (new CategoryManager())->urlPath($cat, $this->categoryPrefix);
     }
 
     /**

@@ -7,7 +7,7 @@ $catSlug = $post->category !== '' ? $post->category : Post::DEFAULT_CATEGORY;
 $flat = $docFlat ?? [];
 $prev = $next = null;
 foreach ($flat as $i => $d) {
-    if ($d->slug === $post->slug) {
+    if ($d->filePath === $post->filePath) {
         $prev = $flat[$i - 1] ?? null;
         $next = $flat[$i + 1] ?? null;
         break;
@@ -17,9 +17,11 @@ foreach ($flat as $i => $d) {
 
 <article class="doc">
   <nav class="doc__crumbs" aria-label="breadcrumbs">
-    <a href="<?= $e($site->categoryUrl($catSlug)) ?>"><?= $e($categoryManager->get($catSlug)['title']) ?></a>
-    <span class="doc__crumbs-sep">/</span>
-    <span><?= $e($post->title) ?></span>
+    <?php foreach ($categoryManager->lineage($catSlug) as $section): ?>
+      <a href="<?= $e($site->categoryUrl($section)) ?>"><?= $e($categoryManager->get($section)['title']) ?></a>
+      <span class="doc__crumbs-sep">/</span>
+    <?php endforeach; ?>
+    <span aria-current="page"><?= $e($post->title) ?></span>
   </nav>
 
   <h1 class="doc__title"><?= $e($post->title) ?></h1>
