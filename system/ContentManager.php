@@ -73,11 +73,19 @@ class ContentManager
     public function postAddressTaken(string $category, string $slug, string $except = ''): bool
     {
         $category = $category !== '' ? $category : Post::DEFAULT_CATEGORY;
-        foreach ($this->posts(0, ['status' => 'all']) as $post) {
-            $other = $post->category !== '' ? $post->category : Post::DEFAULT_CATEGORY;
-            if ($other === $category && $post->slug === $slug && basename($post->filePath) !== $except) {
-                return true;
-            }
+        // Проверка перед записью читает фактические файлы и останавливается на коллизии.
+        $files = glob($this->postsDir . '*.md');
+        if ($files === false || (is_dir($this->postsDir) && !is_readable($this->postsDir))) return true;
+        foreach ($files as $file) {
+            if (basename($file) === $except) continue;
+            $raw = @file_get_contents($file);
+            if ($raw === false) return true;
+            $meta = FrontmatterParser::parse($raw)['meta'];
+            $other = (string)($meta['category'] ?? '');
+            if ($other === '') $other = Post::DEFAULT_CATEGORY;
+            $otherSlug = (string)($meta['slug'] ?? '');
+            if ($otherSlug === '') $otherSlug = self::slugFromFilename($file);
+            if ($other === $category && $otherSlug === $slug) return true;
         }
         return false;
     }
@@ -384,7 +392,9 @@ class ContentManager
         if ($raw === false) return false;
         $parsed = FrontmatterParser::parse($raw);
         $meta   = array_merge($parsed['meta'], $changes);
-        return DataFile::writeText($path, FrontmatterSerializer::serialize($meta, $parsed['body']));
+        $ok = DataFile::writeText($path, FrontmatterSerializer::serialize($meta, $parsed['body']));
+        if ($ok) $this->invalidatePosts();
+        return $ok;
     }
 
     /** Каталог статичных страниц (для записи из админки) */
@@ -423,11 +433,16 @@ class ContentManager
         if (!is_file($path)) return false;
 
         $ok = @unlink($path);
-        if ($ok) {
-            // Сбросить мемоизацию — список постов изменился
-            $this->allPosts = null;
-        }
+        if ($ok) $this->invalidatePosts();
         return $ok;
+    }
+
+    private function invalidatePosts(): void
+    {
+        $this->allPosts = null;
+        $this->postIndex = null;
+        $this->postsSignature = null;
+        $this->loadedStructureVersion = null;
     }
 
     // ----------------------------------------------------------------
@@ -484,8 +499,7 @@ class ContentManager
             $meta = FrontmatterParser::parse($raw)['meta'];
             // Если slug не задан — извлечь из имени файла (без даты YYYY-MM-DD-)
             if ((string)($meta['slug'] ?? '') === '') {
-                $base = basename($file, '.md');
-                $meta['slug'] = preg_replace('/^\d{4}-\d{2}-\d{2}-/', '', $base) ?? $base;
+                $meta['slug'] = self::slugFromFilename($file);
             }
             $index[] = ['file' => $file, 'meta' => $meta];
         }
@@ -576,12 +590,16 @@ class ContentManager
         if ($post->isPage) {
             $post->slug = basename($path, '.md');
         } elseif ($post->slug === '') {
-            $base = basename($path, '.md');
-            // Убираем дату в начале (YYYY-MM-DD-)
-            $post->slug = preg_replace('/^\d{4}-\d{2}-\d{2}-/', '', $base) ?? $base;
+            $post->slug = self::slugFromFilename($path);
         }
 
         return $post;
+    }
+
+    private static function slugFromFilename(string $path): string
+    {
+        $base = basename($path, '.md');
+        return preg_replace('/^\d{4}-\d{2}-\d{2}-/', '', $base) ?? $base;
     }
 
     /**

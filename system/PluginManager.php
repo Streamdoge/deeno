@@ -29,6 +29,7 @@ class PluginManager
 
     /** @var array<string, array>|null кэш значений настроек на время запроса */
     private static ?array $data = null;
+    private static ?array $loadedNames = null;
 
     private static function dir(): string
     {
@@ -82,8 +83,12 @@ class PluginManager
     public static function loadEnabled(array $config): void
     {
         if (self::safeMode()) return;
+        $names = array_values(array_filter((array)($config['plugins'] ?? []), 'is_string'));
+        if ($names === self::$loadedNames) return;
+        self::$loadedNames = $names;
+        if ($names === []) return;
         $all = self::all();
-        foreach (self::enabled($config) as $name) {
+        foreach (array_intersect($names, array_keys($all)) as $name) {
             if (empty($all[$name]['valid'])) {
                 error_log('deeno plugin: invalid package ' . $name);
                 continue;

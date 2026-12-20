@@ -1772,6 +1772,23 @@ ok($assetBefore !== $theme->themeObject()->asset('style.css'), 'версия CSS
 eq('post', $theme->contentTemplate('missing-template', 'post'), 'пропавший шаблон материала заменяется базовым');
 eq('page', $theme->contentTemplate('layout', 'page'), 'служебный шаблон не используется как страница');
 
+section('Готовность релиза — проверка адресов и обновление индекса');
+$file = ROOT_DIR . '/content/posts/2026-01-01-readiness-address.md';
+file_put_contents($file, FrontmatterSerializer::serialize(['title'=>'Readiness', 'status'=>'draft',
+    'category'=>'readiness-category'], 'fixture'));
+$addressCms = new ContentManager($cfg);
+ok($addressCms->postAddressTaken('readiness-category', 'readiness-address'), 'адрес черновика без явного slug занят');
+ok(!$addressCms->postAddressTaken('readiness-category', 'readiness-address', basename($file)), 'собственный файл исключён из проверки коллизии');
+eq(1, $addressCms->adminPostCounts()['readiness-category'] ?? 0, 'индекс содержит тестовую рубрику');
+$addressCms->posts(0, ['status'=>'all']);
+ok($addressCms->updatePostMeta(basename($file), ['category'=>'readiness-moved', 'status'=>'published']), 'метаданные изменены');
+eq(0, $addressCms->adminPostCounts()['readiness-category'] ?? 0, 'старой рубрики больше нет в индексе того же экземпляра');
+eq(1, $addressCms->adminPostCounts()['readiness-moved'] ?? 0, 'новая рубрика сразу доступна в индексе');
+ok($addressCms->postAddressTaken('readiness-moved', 'readiness-address'), 'проверка адреса читает новое состояние файла');
+ok($addressCms->deletePostFile(basename($file)), 'тестовый материал удалён');
+eq(0, $addressCms->adminPostCounts()['readiness-moved'] ?? 0, 'удалённого материала нет в индексе');
+ok(!$addressCms->postAddressTaken('readiness-moved', 'readiness-address'), 'освобождённый адрес больше не занят');
+
 section('P2 — поиск, стабильные страницы, Unicode');
 for ($i = 0; $i < 999; $i++) {
     writePost('p2-search-' . $i, ['title' => 'p2matrix ' . $i, 'status' => 'published',

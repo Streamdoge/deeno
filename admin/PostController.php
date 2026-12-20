@@ -225,7 +225,7 @@ class PostController
             $categories = new CategoryManager();
             $fresh = new ContentManager($this->config);
             if (ContentManager::reservedSegment($slug, $this->config) || $categories->exists($slug)
-                || in_array($slug, array_map(fn(Post $p) => $p->category !== '' ? $p->category : Post::DEFAULT_CATEGORY, $fresh->posts(0, ['status' => 'all'])), true)
+                || isset($fresh->adminPostCounts()[$slug])
                 || (preg_match('/^\d{4}$/', $slug) && $fresh->posts(0, ['year' => (int)$slug]) !== [])
                 || $this->revisions->all('page', $newFilename) !== []) {
                 return ['error' => Lang::t('Этот адрес уже занят или зарезервирован.')];
