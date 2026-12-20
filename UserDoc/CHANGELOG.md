@@ -130,6 +130,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - Content catalogs, dashboard counters and asset caching avoid redundant processing
   and transfers. Statistics count page views accurately and label bounded top-page
   and daily unique counts.
+- Large flat-file catalogs reuse unchanged file digests and metadata. Full-text
+  search updates only the affected part of its local cache, and date sorting parses
+  each distinct date once. Dynamic HTML also sends cache-prevention headers for
+  reverse proxies, including NGINX.
 - Added automated browser acceptance tests for Chromium, Firefox and WebKit.
   The PHP compatibility matrix covers 8.0–8.6.
 

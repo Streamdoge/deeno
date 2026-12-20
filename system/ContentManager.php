@@ -658,11 +658,15 @@ class ContentManager
             });
         } else {
             // По дате, новые первыми
-            usort($posts, function (Post $a, Post $b) {
+            $dates = [];
+            foreach ($posts as $post) {
+                $dates[$post->dateRaw] ??= strtotime($post->dateRaw ?: '0');
+            }
+            usort($posts, function (Post $a, Post $b) use ($dates) {
                 if ($a->isSticky() !== $b->isSticky()) {
                     return $a->isSticky() ? -1 : 1;
                 }
-                return (strtotime($b->dateRaw ?: '0') <=> strtotime($a->dateRaw ?: '0')) ?: strcmp($a->filePath, $b->filePath);
+                return ($dates[$b->dateRaw] <=> $dates[$a->dateRaw]) ?: strcmp($a->filePath, $b->filePath);
             });
         }
     }
